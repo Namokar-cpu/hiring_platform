@@ -1,0 +1,8261 @@
+﻿
+========== G:\hiring-platformwithgpt\backend\src\app.ts ==========
+
+import express, {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import cors from "cors";
+import mongoose from "mongoose";
+
+import authRoutes from "./modules/auth/auth.routes";
+
+import organizationRoutes from
+    "./modules/organizations/organization.routes";
+
+const app = express();
+
+app.use(cors({
+    origin: "http://localhost:5173"
+}));
+
+app.use(express.json());
+
+// API routes
+app.use("/api/auth", authRoutes);
+
+app.use("/api/organizations", organizationRoutes);
+
+// Home API
+app.get("/", (req, res) => {
+    res.json({
+        message: "AI Powered Hiring Platform API",
+        version: "1.0.0"
+    });
+});
+
+// Health API
+app.get("/health", (req, res) => {
+
+    const connected =
+        mongoose.connection.readyState === 1;
+
+    res.status(connected ? 200 : 503).json({
+        status: connected ? "healthy" : "unhealthy",
+        database: connected
+            ? "connected"
+            : "disconnected",
+        uptime: process.uptime()
+    });
+});
+
+// Error handling middleware
+app.use((
+    error: Error,
+    req: Request,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (res.headersSent) {
+        next(error);
+        return;
+    }
+
+    res.status(500).json({
+        success: false,
+        message: "Internal server error"
+    });
+});
+
+export default app;
+
+========== G:\hiring-platformwithgpt\backend\src\server.ts ==========
+
+import app from "./app";
+import { connectDB } from "./config/database";
+import { ENV } from "./config/environment";
+
+const startServer = async () => {
+
+    await connectDB();
+
+    app.listen(ENV.PORT, () => {
+        console.log(
+            `Server running on http://localhost:${ENV.PORT}`
+        );
+    });
+
+};
+
+startServer();
+
+========== G:\hiring-platformwithgpt\backend\src\config\database.ts ==========
+
+import mongoose from "mongoose";
+import { ENV } from "./environment";
+
+export const connectDB = async (): Promise<void> => {
+    try {
+        await mongoose.connect(ENV.MONGO_URL);
+
+        console.log("MongoDB connected successfully");
+    } catch (error) {
+        console.error("MongoDB connection failed");
+        process.exit(1);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\config\environment.ts ==========
+
+import dotenv from "dotenv";
+
+dotenv.config();
+
+if (!process.env.MONGO_URL) {
+    throw new Error("MONGO_URL is missing");
+}
+
+if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET is missing");
+}
+
+export const ENV = {
+    PORT: Number(process.env.PORT || 3000),
+    MONGO_URL: process.env.MONGO_URL,
+    NODE_ENV: process.env.NODE_ENV || "development",
+    JWT_SECRET: process.env.JWT_SECRET
+};
+
+========== G:\hiring-platformwithgpt\backend\src\config\logger.ts ==========
+
+
+========== G:\hiring-platformwithgpt\backend\src\config\redis.ts ==========
+
+
+========== G:\hiring-platformwithgpt\backend\src\middleware\auth.middleware.ts ==========
+
+import { Request, Response, NextFunction } from "express";
+import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
+import { ENV } from "../config/environment";
+import { User } from "../modules/users/user.model";
+
+export const authenticate = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        res.status(401).json({
+            success: false,
+            message: "Authentication token required"
+        });
+        return;
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    let decoded;
+
+    try {
+        decoded = jwt.verify(token, ENV.JWT_SECRET, {
+            algorithms: ["HS256"]
+        });
+    } catch {
+        res.status(401).json({
+            success: false,
+            message: "Invalid or expired token"
+        });
+        return;
+    }
+
+    if (
+        typeof decoded === "string" ||
+        typeof decoded.userId !== "string" ||
+        !mongoose.isValidObjectId(decoded.userId)
+    ) {
+        res.status(401).json({
+            success: false,
+            message: "Invalid token payload"
+        });
+        return;
+    }
+
+    try {
+        const user = await User.findById(decoded.userId);
+
+        if (!user || !user.isActive) {
+            res.status(401).json({
+                success: false,
+                message: "User not found or inactive"
+            });
+            return;
+        }
+
+        req.user = {
+            userId: user._id.toString(),
+            role: user.role
+        };
+
+        next();
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\middleware\organization.middleware.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import mongoose from "mongoose";
+
+import { Membership } from
+    "../modules/organizations/membership.model";
+
+import { Organization } from
+    "../modules/organizations/organization.model";
+
+import { OrganizationRole } from
+    "../modules/organizations/organization.types";
+
+export const authorizeOrganization = (
+    ...allowedRoles: OrganizationRole[]
+) => {
+
+    return async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<void> => {
+
+        try {
+
+            if (!req.user) {
+                res.status(401).json({
+                    success: false,
+                    message: "Authentication required"
+                });
+                return;
+            }
+
+            const organizationId =
+                req.params.organizationId;
+
+            if (
+                typeof organizationId !== "string" ||
+                !mongoose.isValidObjectId(organizationId)
+            ) {
+                res.status(400).json({
+                    success: false,
+                    message: "Invalid organization ID"
+                });
+                return;
+            }
+
+            const membership = await Membership.findOne({
+                userId: req.user.userId,
+                organizationId,
+                isActive: true
+            });
+
+            if (!membership) {
+                res.status(403).json({
+                    success: false,
+                    message: "Organization access denied"
+                });
+                return;
+            }
+
+            const organization = await Organization.exists({
+                _id: organizationId,
+                isActive: true
+            });
+
+            if (!organization) {
+                res.status(404).json({
+                    success: false,
+                    message: "Organization not found"
+                });
+                return;
+            }
+
+            if (
+                allowedRoles.length > 0 &&
+                !allowedRoles.includes(membership.role)
+            ) {
+                res.status(403).json({
+                    success: false,
+                    message: "Insufficient permissions"
+                });
+                return;
+            }
+
+            next();
+
+        } catch (error) {
+            next(error);
+        }
+    };
+};
+
+========== G:\hiring-platformwithgpt\backend\src\middleware\role.middleware.ts ==========
+
+import { Request, Response, NextFunction } from "express";
+
+type Role = "user" | "admin";
+
+export const authorize = (...allowedRoles: Role[]) => {
+
+    return (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): void => {
+
+        if (!req.user) {
+            res.status(401).json({
+                success: false,
+                message: "Authentication required"
+            });
+            return;
+        }
+
+        if (!allowedRoles.includes(req.user.role)) {
+            res.status(403).json({
+                success: false,
+                message: "Access denied"
+            });
+            return;
+        }
+
+        next();
+    };
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\assessment.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    createAssessment,
+    getAssessments,
+    getAssessmentById,
+    updateAssessment,
+    archiveAssessment,
+    AssessmentError
+} from "./assessment.service";
+
+import {
+    createAssessmentSchema,
+    updateAssessmentSchema,
+    assessmentFiltersSchema
+} from "./assessment.validation";
+
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof AssessmentError) {
+        res.status(error.statusCode).json({
+            success: false,
+            message: error.message
+        });
+        return;
+    }
+
+    next(error);
+};
+
+
+// Create assessment
+export const create = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = createAssessmentSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const assessment = await createAssessment(
+            req.params.organizationId as string,
+            req.user!.userId,
+            result.data
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Assessment created successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get all assessments
+export const getAll = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = assessmentFiltersSchema.safeParse(
+            req.query
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid query parameters",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const data = await getAssessments(
+            req.params.organizationId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            ...data
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get assessment details
+export const getById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const assessment = await getAssessmentById(
+            req.params.organizationId as string,
+            req.params.assessmentId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Update assessment
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = updateAssessmentSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const assessment = await updateAssessment(
+            req.params.organizationId as string,
+            req.params.assessmentId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Assessment updated successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Archive assessment
+export const archive = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const assessment = await archiveAssessment(
+            req.params.organizationId as string,
+            req.params.assessmentId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Assessment archived successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\assessment.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+const sectionSchema = new Schema({
+
+    title: {
+        type: String,
+        required: true,
+        trim: true
+    },
+
+    type: {
+        type: String,
+        enum: ["mcq", "coding"],
+        required: true
+    },
+
+    questionIds: [{
+        type: Schema.Types.ObjectId,
+        ref: "Question"
+    }],
+
+    order: {
+        type: Number,
+        required: true,
+        min: 0
+    }
+
+});
+
+const assessmentSchema = new Schema(
+    {
+        organizationId: {
+            type: Schema.Types.ObjectId,
+            ref: "Organization",
+            required: true
+        },
+
+        jobId: {
+            type: Schema.Types.ObjectId,
+            ref: "Job",
+            required: true
+        },
+
+        createdBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true
+        },
+
+        title: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        description: {
+            type: String,
+            default: ""
+        },
+
+        instructions: {
+            type: String,
+            default: ""
+        },
+
+        durationMinutes: {
+            type: Number,
+            required: true,
+            min: 5,
+            max: 300
+        },
+
+        difficulty: {
+            type: String,
+            enum: [
+                "beginner",
+                "intermediate",
+                "advanced"
+            ],
+            required: true
+        },
+
+        skills: {
+            type: [String],
+            default: []
+        },
+
+        sections: {
+            type: [sectionSchema],
+            default: []
+        },
+
+        totalMarks: {
+            type: Number,
+            min: 0,
+            default: 0
+        },
+
+        status: {
+            type: String,
+            enum: [
+                "draft",
+                "published",
+                "archived"
+            ],
+            default: "draft"
+        },
+
+        source: {
+            type: String,
+            enum: ["manual", "ai-generated"],
+            default: "manual"
+        },
+
+        version: {
+            type: Number,
+            min: 1,
+            default: 1
+        },
+
+        publishedAt: {
+            type: Date,
+            default: null
+        }
+    },
+    {
+    timestamps: true,
+    optimisticConcurrency: true
+}
+);
+
+assessmentSchema.index({
+    organizationId: 1,
+    jobId: 1
+});
+
+assessmentSchema.index({
+    organizationId: 1,
+    status: 1,
+    createdAt: -1
+});
+
+export const Assessment = mongoose.model(
+    "Assessment",
+    assessmentSchema
+);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\assessment.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    create,
+    getAll,
+    getById,
+    update,
+    archive
+} from "./assessment.controller";
+
+import {
+    preview,
+    publish
+} from "./publication.controller";
+
+import {
+    authorizeOrganization
+} from "../../middleware/organization.middleware";
+
+import sectionRoutes from "./section.routes";
+
+const router = Router({
+    mergeParams: true
+});
+
+
+// Organization authorization
+
+router.use(
+    authorizeOrganization("owner", "recruiter")
+);
+
+
+// Assessment routes
+
+router.post("/", create);
+
+router.get("/", getAll);
+
+
+// Section routes
+
+router.use(
+    "/:assessmentId/sections",
+    sectionRoutes
+);
+
+
+// Publication routes
+
+router.get(
+    "/:assessmentId/preview",
+    preview
+);
+
+router.post(
+    "/:assessmentId/publish",
+    publish
+);
+
+
+// Individual assessment routes
+
+router.get(
+    "/:assessmentId",
+    getById
+);
+
+router.patch(
+    "/:assessmentId",
+    update
+);
+
+router.patch(
+    "/:assessmentId/archive",
+    archive
+);
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\assessment.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { Assessment } from "./assessment.model";
+import { Job } from "../jobs/job.model";
+
+import {
+    CreateAssessmentInput,
+    UpdateAssessmentInput,
+    AssessmentFilters
+} from "./assessment.types";
+
+
+export class AssessmentError extends Error {
+
+    constructor(
+        message: string,
+        public statusCode: number
+    ) {
+        super(message);
+    }
+}
+
+
+const validateAssessmentId = (
+    assessmentId: string
+): void => {
+
+    if (!mongoose.isValidObjectId(assessmentId)) {
+        throw new AssessmentError(
+            "Invalid assessment ID",
+            400
+        );
+    }
+};
+
+
+// Create assessment
+export const createAssessment = async (
+    organizationId: string,
+    userId: string,
+    data: CreateAssessmentInput
+) => {
+
+    const job = await Job.findOne({
+        _id: data.jobId,
+        organizationId
+    });
+
+    if (!job) {
+        throw new AssessmentError(
+            "Job not found",
+            404
+        );
+    }
+
+    if (
+        job.status === "closed" ||
+        job.status === "archived"
+    ) {
+        throw new AssessmentError(
+            "Cannot create assessment for a closed or archived job",
+            409
+        );
+    }
+
+    return await Assessment.create({
+        ...data,
+        organizationId,
+        createdBy: userId,
+        status: "draft",
+        source: "manual",
+        totalMarks: 0,
+        version: 1
+    });
+};
+
+
+// Retrieve all assessments
+export const getAssessments = async (
+    organizationId: string,
+    filters: AssessmentFilters
+) => {
+
+    const { page, limit, status, jobId } = filters;
+
+    const query = {
+        organizationId:
+            new mongoose.Types.ObjectId(organizationId),
+
+        status: status ?? {
+            $ne: "archived" as const
+        },
+
+        ...(jobId
+            ? {
+                jobId: new mongoose.Types.ObjectId(
+                    jobId
+                )
+            }
+            : {})
+    };
+
+    const skip = (page - 1) * limit;
+
+    const [assessments, total] = await Promise.all([
+
+        Assessment.find(query)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip(skip)
+            .limit(limit),
+
+        Assessment.countDocuments(query)
+
+    ]);
+
+    return {
+        assessments,
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit)
+        }
+    };
+};
+
+
+// Retrieve individual assessment
+export const getAssessmentById = async (
+    organizationId: string,
+    assessmentId: string
+) => {
+
+    validateAssessmentId(assessmentId);
+
+    const assessment = await Assessment.findOne({
+        _id: assessmentId,
+        organizationId
+    });
+
+    if (!assessment) {
+        throw new AssessmentError(
+            "Assessment not found",
+            404
+        );
+    }
+
+    return assessment;
+};
+
+
+// Update assessment
+export const updateAssessment = async (
+    organizationId: string,
+    assessmentId: string,
+    data: UpdateAssessmentInput
+) => {
+
+    validateAssessmentId(assessmentId);
+
+    const assessment =
+        await Assessment.findOneAndUpdate(
+            {
+                _id: assessmentId,
+                organizationId,
+                status: "draft"
+            },
+            {
+    $set: data,
+    $inc: {
+        __v: 1
+    }
+},
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+    if (!assessment) {
+
+        await getAssessmentById(
+            organizationId,
+            assessmentId
+        );
+
+        throw new AssessmentError(
+            "Only draft assessments can be edited",
+            409
+        );
+    }
+
+    return assessment;
+};
+
+
+// Archive assessment
+export const archiveAssessment = async (
+    organizationId: string,
+    assessmentId: string
+) => {
+
+    validateAssessmentId(assessmentId);
+
+    const assessment =
+        await Assessment.findOneAndUpdate(
+            {
+                _id: assessmentId,
+                organizationId
+            },
+            {
+    $set: {
+        status: "archived"
+    },
+    $inc: {
+        __v: 1
+    }
+},
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+    if (!assessment) {
+        throw new AssessmentError(
+            "Assessment not found",
+            404
+        );
+    }
+
+    return assessment;
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\assessment.types.ts ==========
+
+export type AssessmentDifficulty =
+    | "beginner"
+    | "intermediate"
+    | "advanced";
+
+export type AssessmentStatus =
+    | "draft"
+    | "published"
+    | "archived";
+
+export type AssessmentSource =
+    | "manual"
+    | "ai-generated";
+
+export type SectionType =
+    | "mcq"
+    | "coding";
+
+export interface AssessmentSectionInput {
+    title: string;
+    type: SectionType;
+    order: number;
+}
+
+export interface CreateAssessmentInput {
+    jobId: string;
+    title: string;
+    description?: string;
+    instructions?: string;
+    durationMinutes: number;
+    difficulty: AssessmentDifficulty;
+    skills: string[];
+    sections?: AssessmentSectionInput[];
+}
+
+export type UpdateAssessmentInput = Partial<
+    Omit<CreateAssessmentInput, "jobId" | "sections">
+>;
+
+export interface AssessmentFilters {
+    jobId?: string;
+    status?: AssessmentStatus;
+    page: number;
+    limit: number;
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\assessment.validation.ts ==========
+
+import { z } from "zod";
+
+const objectIdSchema = z.string().regex(
+    /^[a-fA-F0-9]{24}$/,
+    "Invalid MongoDB ObjectId"
+);
+
+export const assessmentStatusSchema = z.enum([
+    "draft",
+    "published",
+    "archived"
+]);
+
+export const sectionSchema = z.object({
+
+    title: z.string()
+        .trim()
+        .min(2)
+        .max(150),
+
+    type: z.enum(["mcq", "coding"]),
+
+    order: z.number()
+        .int()
+        .min(0)
+        .max(100)
+
+}).strict();
+
+
+export const createAssessmentSchema = z.object({
+
+    jobId: objectIdSchema,
+
+    title: z.string()
+        .trim()
+        .min(3)
+        .max(150),
+
+    description: z.string()
+        .trim()
+        .max(5000)
+        .optional(),
+
+    instructions: z.string()
+        .trim()
+        .max(10000)
+        .optional(),
+
+    durationMinutes: z.number()
+        .int()
+        .min(5)
+        .max(300),
+
+    difficulty: z.enum([
+        "beginner",
+        "intermediate",
+        "advanced"
+    ]),
+
+    skills: z.array(
+        z.string().trim().min(1).max(100)
+    ).min(1).max(50),
+
+    sections: z.array(sectionSchema)
+        .max(20)
+        .refine(
+            sections =>
+                new Set(
+                    sections.map(s => s.order)
+                ).size === sections.length,
+            "Section order must be unique"
+        )
+        .optional()
+
+}).strict();
+
+
+export const updateAssessmentSchema =
+    createAssessmentSchema
+        .omit({
+            jobId: true,
+            sections: true
+        })
+        .partial()
+        .refine(
+            data => Object.keys(data).length > 0,
+            "At least one field is required"
+        );
+
+
+export const assessmentFiltersSchema = z.object({
+
+    jobId: objectIdSchema.optional(),
+
+    status: assessmentStatusSchema.optional(),
+
+    page: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100000)
+        .default(1),
+
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(10)
+
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\publication.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    previewAssessment,
+    publishAssessment
+} from "./publication.service";
+
+import { AssessmentError } from "./assessment.service";
+
+
+// Preview controller
+
+export const preview = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const organizationId =
+            req.params.organizationId as string;
+
+        const assessmentId =
+            req.params.assessmentId as string;
+
+        const result = await previewAssessment(
+            organizationId,
+            assessmentId
+        );
+
+        res.status(200).json({
+            success: true,
+            ...result
+        });
+
+    } catch (error) {
+
+        if (error instanceof AssessmentError) {
+
+            res.status(error.statusCode).json({
+                success: false,
+                message: error.message
+            });
+
+            return;
+        }
+
+        next(error);
+    }
+};
+
+
+// Publish controller
+
+export const publish = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        if (!req.user) {
+
+            res.status(401).json({
+                success: false,
+                message: "Authentication required"
+            });
+
+            return;
+        }
+
+        const organizationId =
+            req.params.organizationId as string;
+
+        const assessmentId =
+            req.params.assessmentId as string;
+
+        const result = await publishAssessment(
+            organizationId,
+            assessmentId,
+            req.user.userId
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Assessment published successfully",
+            ...result
+        });
+
+    } catch (error) {
+
+        if (error instanceof AssessmentError) {
+
+            res.status(error.statusCode).json({
+                success: false,
+                message: error.message
+            });
+
+            return;
+        }
+
+        next(error);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\publication.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+import { AssessmentSnapshotData } from "./publication.types";
+
+interface AssessmentPublicationDocument {
+    organizationId: mongoose.Types.ObjectId;
+    assessmentId: mongoose.Types.ObjectId;
+    jobId: mongoose.Types.ObjectId;
+    publishedBy: mongoose.Types.ObjectId;
+    version: number;
+    publishedAt: Date;
+    snapshot: AssessmentSnapshotData;
+}
+
+const publicationSchema =
+    new Schema<AssessmentPublicationDocument>(
+        {
+            organizationId: {
+                type: Schema.Types.ObjectId,
+                ref: "Organization",
+                required: true,
+                immutable: true
+            },
+
+            assessmentId: {
+                type: Schema.Types.ObjectId,
+                ref: "Assessment",
+                required: true,
+                immutable: true
+            },
+
+            jobId: {
+                type: Schema.Types.ObjectId,
+                ref: "Job",
+                required: true,
+                immutable: true
+            },
+
+            publishedBy: {
+                type: Schema.Types.ObjectId,
+                ref: "User",
+                required: true,
+                immutable: true
+            },
+
+            version: {
+                type: Number,
+                required: true,
+                min: 1,
+                immutable: true
+            },
+
+            publishedAt: {
+                type: Date,
+                required: true,
+                immutable: true
+            },
+
+            snapshot: {
+                type: Schema.Types.Mixed,
+                required: true,
+                immutable: true
+            }
+        },
+        {
+            timestamps: true
+        }
+    );
+
+publicationSchema.index(
+    {
+        organizationId: 1,
+        assessmentId: 1,
+        version: 1
+    },
+    {
+        unique: true
+    }
+);
+
+publicationSchema.index({
+    organizationId: 1,
+    publishedAt: -1
+});
+
+export const AssessmentPublication = mongoose.model(
+    "AssessmentPublication",
+    publicationSchema
+);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\publication.service.ts ==========
+
+import mongoose, { ClientSession } from "mongoose";
+
+import { Assessment } from "./assessment.model";
+import { AssessmentError } from "./assessment.service";
+
+import { Question } from "../questions/question.model";
+import { TestCase } from "../testcases/testcase.model";
+import { Job } from "../jobs/job.model";
+
+import { AssessmentPublication } from "./publication.model";
+
+import {
+    AssessmentSnapshotData,
+    SnapshotSection,
+    SnapshotQuestion
+} from "./publication.types";
+
+
+// Validate MongoDB ObjectId
+
+const validateId = (id: string, field: string): void => {
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AssessmentError(
+            `Invalid ${field}`,
+            400
+        );
+    }
+};
+
+
+// Get assessment
+
+const getAssessment = async (
+    organizationId: string,
+    assessmentId: string,
+    session?: ClientSession
+) => {
+    validateId(organizationId, "organization ID");
+    validateId(assessmentId, "assessment ID");
+
+    const query = Assessment.findOne({
+        _id: assessmentId,
+        organizationId
+    });
+
+    if (session) {
+        query.session(session);
+    }
+
+    const assessment = await query;
+
+    if (!assessment) {
+        throw new AssessmentError(
+            "Assessment not found",
+            404
+        );
+    }
+
+    return assessment;
+};
+
+type AssessmentDocument = Awaited<
+    ReturnType<typeof getAssessment>
+>;
+
+
+// Build assessment snapshot
+
+const buildSnapshot = async (
+    assessment: AssessmentDocument,
+    session?: ClientSession
+) => {
+
+    const errors: string[] = [];
+
+    const sections: SnapshotSection[] = [];
+
+    let totalMarks = 0;
+    let totalQuestions = 0;
+
+    const usedQuestionIds = new Set<string>();
+
+    const usedSectionOrders = new Set<number>();
+
+
+    // Validate job
+
+    const jobQuery = Job.findOne({
+        _id: assessment.jobId,
+        organizationId: assessment.organizationId
+    });
+
+    if (session) {
+        jobQuery.session(session);
+    }
+
+    const job = await jobQuery;
+
+    if (!job) {
+        errors.push("Associated job does not exist");
+    } else if (
+        job.status === "closed" ||
+        job.status === "archived"
+    ) {
+        errors.push(
+            "Associated job is closed or archived"
+        );
+    }
+
+
+    // Validate assessment sections
+
+    if (assessment.sections.length === 0) {
+        errors.push(
+            "Assessment must contain at least one section"
+        );
+    }
+
+    const sortedSections = [...assessment.sections].sort(
+        (a, b) => a.order - b.order
+    );
+
+
+    // Process each section
+
+    for (const section of sortedSections) {
+
+        const snapshotQuestions: SnapshotQuestion[] = [];
+
+        if (usedSectionOrders.has(section.order)) {
+            errors.push(
+                `Duplicate section order: ${section.order}`
+            );
+        }
+
+        usedSectionOrders.add(section.order);
+
+        if (section.questionIds.length === 0) {
+            errors.push(
+                `Section "${section.title}" has no questions`
+            );
+        }
+
+
+        // Process each question
+
+        for (const questionId of section.questionIds) {
+
+            const id = questionId.toString();
+
+            if (usedQuestionIds.has(id)) {
+                errors.push(
+                    `Duplicate question: ${id}`
+                );
+
+                continue;
+            }
+
+            usedQuestionIds.add(id);
+
+            const questionQuery = Question.findOne({
+                _id: questionId,
+                organizationId: assessment.organizationId,
+                status: "active"
+            });
+
+            if (session) {
+                questionQuery.session(session);
+            }
+
+            const question = await questionQuery;
+
+            if (!question) {
+                errors.push(
+                    `Question ${id} is missing or archived`
+                );
+
+                continue;
+            }
+
+            if (question.type !== section.type) {
+                errors.push(
+                    `Question "${question.title}" does not match section type`
+                );
+
+                continue;
+            }
+
+            if (
+                !Number.isInteger(question.marks) ||
+                question.marks < 1 ||
+                question.marks > 100
+            ) {
+                errors.push(
+                    `Invalid marks for "${question.title}"`
+                );
+
+                continue;
+            }
+
+
+            const snapshotQuestion: SnapshotQuestion = {
+                questionId: id,
+                title: question.title,
+                statement: question.statement,
+                type: section.type as "mcq" | "coding",
+                difficulty: question.difficulty,
+                skills: [...question.skills],
+                marks: question.marks
+            };
+
+
+            // Validate MCQ question
+
+            if (question.type === "mcq") {
+
+                if (!question.mcq) {
+                    errors.push(
+                        `MCQ data missing for "${question.title}"`
+                    );
+
+                    continue;
+                }
+
+                const options = [...question.mcq.options];
+
+                const correctIndex =
+                    question.mcq.correctOptionIndex;
+
+                const uniqueOptions = new Set(
+                    options.map(
+                        option => option.trim().toLowerCase()
+                    )
+                );
+
+                if (
+                    options.length < 2 ||
+                    options.length > 6 ||
+                    options.some(option => !option.trim()) ||
+                    uniqueOptions.size !== options.length ||
+                    !Number.isInteger(correctIndex) ||
+                    correctIndex < 0 ||
+                    correctIndex >= options.length
+                ) {
+                    errors.push(
+                        `Invalid MCQ options for "${question.title}"`
+                    );
+
+                    continue;
+                }
+
+                snapshotQuestion.mcq = {
+                    options,
+                    correctOptionIndex: correctIndex,
+                    explanation:
+                        question.mcq.explanation ?? ""
+                };
+            }
+
+
+            // Validate coding question
+
+            if (question.type === "coding") {
+
+                if (!question.coding) {
+                    errors.push(
+                        `Coding data missing for "${question.title}"`
+                    );
+
+                    continue;
+                }
+
+                const language = question.coding.language;
+
+                if (
+                    language !== "javascript" &&
+                    language !== "typescript"
+                ) {
+                    errors.push(
+                        `Unsupported language for "${question.title}"`
+                    );
+
+                    continue;
+                }
+
+                const testcaseQuery = TestCase.find({
+                    organizationId: assessment.organizationId,
+                    questionId: question._id
+                }).sort({ order: 1 });
+
+                if (session) {
+                    testcaseQuery.session(session);
+                }
+
+                const testCases = await testcaseQuery;
+
+                const publicCount = testCases.filter(
+                    test => test.visibility === "public"
+                ).length;
+
+                const hiddenCount = testCases.filter(
+                    test => test.visibility === "hidden"
+                ).length;
+
+                if (publicCount === 0) {
+                    errors.push(
+                        `"${question.title}" requires a public test case`
+                    );
+                }
+
+                if (hiddenCount === 0) {
+                    errors.push(
+                        `"${question.title}" requires a hidden test case`
+                    );
+                }
+
+                for (const test of testCases) {
+                    try {
+                        const input = JSON.parse(test.input);
+
+                        JSON.parse(test.expectedOutput);
+
+                        if (!Array.isArray(input)) {
+                            throw new Error("Invalid input");
+                        }
+
+                        if (
+                            test.visibility !== "public" &&
+                            test.visibility !== "hidden"
+                        ) {
+                            throw new Error("Invalid visibility");
+                        }
+                    } catch {
+                        errors.push(
+                            `Invalid test case ${test._id} for "${question.title}"`
+                        );
+                    }
+                }
+
+                snapshotQuestion.coding = {
+                    inputFormat: question.coding.inputFormat,
+                    outputFormat: question.coding.outputFormat,
+                    constraints: [
+                        ...question.coding.constraints
+                    ],
+                    language,
+                    starterCode:
+                        question.coding.starterCode ?? "",
+
+                    testCases: testCases.map(test => ({
+                        input: test.input,
+                        expectedOutput: test.expectedOutput,
+                        visibility:
+                            test.visibility as "public" | "hidden",
+                        order: test.order,
+                        explanation: test.explanation ?? ""
+                    }))
+                };
+            }
+
+            snapshotQuestions.push(snapshotQuestion);
+
+            totalMarks += question.marks;
+            totalQuestions++;
+        }
+
+        sections.push({
+            sectionId: section._id.toString(),
+            title: section.title,
+            type: section.type as "mcq" | "coding",
+            order: section.order,
+            questions: snapshotQuestions
+        });
+    }
+
+
+    // Final validation
+
+    if (totalQuestions === 0) {
+        errors.push(
+            "Assessment must contain at least one valid question"
+        );
+    }
+
+    if (totalQuestions > 100) {
+        errors.push(
+            "Assessment cannot contain more than 100 questions"
+        );
+    }
+
+    if (totalMarks <= 0) {
+        errors.push(
+            "Assessment total marks must be greater than zero"
+        );
+    }
+
+
+    const snapshot: AssessmentSnapshotData = {
+        title: assessment.title,
+        description: assessment.description ?? "",
+        instructions: assessment.instructions ?? "",
+        durationMinutes: assessment.durationMinutes,
+        difficulty: assessment.difficulty,
+        skills: [...assessment.skills],
+        totalMarks,
+        totalQuestions,
+        sections
+    };
+
+
+    // Conservative snapshot size limit
+
+    const snapshotSize = Buffer.byteLength(
+        JSON.stringify(snapshot),
+        "utf8"
+    );
+
+    if (snapshotSize > 8 * 1024 * 1024) {
+        errors.push(
+            "Assessment snapshot exceeds the supported size limit"
+        );
+    }
+
+    return {
+        isReady: errors.length === 0,
+        errors,
+        snapshot
+    };
+};
+
+
+// Preview assessment
+
+export const previewAssessment = async (
+    organizationId: string,
+    assessmentId: string
+) => {
+
+    const assessment = await getAssessment(
+        organizationId,
+        assessmentId
+    );
+
+    if (assessment.publishedAt) {
+
+        const publication =
+            await AssessmentPublication.findOne({
+                organizationId,
+                assessmentId,
+                version: assessment.version
+            });
+
+        if (!publication) {
+            throw new AssessmentError(
+                "Published snapshot not found",
+                409
+            );
+        }
+
+        return {
+            assessmentId: assessment._id,
+            status: assessment.status,
+            version: assessment.version,
+            isReady: true,
+            errors: [],
+            snapshot: publication.snapshot
+        };
+    }
+
+    if (assessment.status !== "draft") {
+        throw new AssessmentError(
+            "Only draft or previously published assessments can be previewed",
+            409
+        );
+    }
+
+    const result = await buildSnapshot(assessment);
+
+    return {
+        assessmentId: assessment._id,
+        status: assessment.status,
+        version: assessment.version,
+        ...result
+    };
+};
+
+
+// Publish assessment
+
+export const publishAssessment = async (
+    organizationId: string,
+    assessmentId: string,
+    userId: string
+) => {
+
+    validateId(userId, "user ID");
+
+    const session = await mongoose.startSession();
+
+    try {
+
+        const result = await session.withTransaction(
+            async () => {
+
+                const assessment = await getAssessment(
+                    organizationId,
+                    assessmentId,
+                    session
+                );
+
+                if (assessment.status !== "draft") {
+                    throw new AssessmentError(
+                        "Only draft assessments can be published",
+                        409
+                    );
+                }
+
+                const validation = await buildSnapshot(
+                    assessment,
+                    session
+                );
+
+                if (!validation.isReady) {
+                    throw new AssessmentError(
+                        validation.errors.join("; "),
+                        400
+                    );
+                }
+
+                const publishedAt = new Date();
+
+
+                // Save immutable publication
+
+                const [publication] =
+                    await AssessmentPublication.create(
+                        [
+                            {
+                                organizationId:
+                                    assessment.organizationId,
+
+                                assessmentId:
+                                    assessment._id,
+
+                                jobId:
+                                    assessment.jobId,
+
+                                publishedBy:
+                                    userId,
+
+                                version:
+                                    assessment.version,
+
+                                publishedAt,
+
+                                snapshot:
+                                    validation.snapshot
+                            }
+                        ],
+                        { session }
+                    );
+
+
+                // Update assessment status
+
+                const updatedAssessment =
+                    await Assessment.findOneAndUpdate(
+                        {
+                            _id: assessment._id,
+                            organizationId:
+                                assessment.organizationId,
+
+                            status: "draft",
+                            __v: assessment.__v
+                        },
+                        {
+                            $set: {
+                                status: "published",
+
+                                totalMarks:
+                                    validation.snapshot.totalMarks,
+
+                                publishedAt
+                            },
+
+                            $inc: {
+                                __v: 1
+                            }
+                        },
+                        {
+                            new: true,
+                            runValidators: true,
+                            session
+                        }
+                    );
+
+                if (!updatedAssessment) {
+                    throw new AssessmentError(
+                        "Assessment changed. Please refresh and try again.",
+                        409
+                    );
+                }
+
+                return {
+                    assessment: updatedAssessment,
+                    publicationId: publication._id,
+                    version: publication.version,
+                    publishedAt: publication.publishedAt,
+                    totalQuestions:
+                        validation.snapshot.totalQuestions,
+                    totalMarks:
+                        validation.snapshot.totalMarks
+                };
+            },
+            {
+                readConcern: {
+                    level: "snapshot"
+                },
+
+                writeConcern: {
+                    w: "majority"
+                }
+            }
+        );
+
+        if (!result) {
+            throw new AssessmentError(
+                "Assessment publication failed",
+                500
+            );
+        }
+
+        return result;
+
+    } catch (error) {
+
+        if (
+            error instanceof mongoose.mongo.MongoServerError &&
+            error.code === 11000
+        ) {
+            throw new AssessmentError(
+                "This assessment version is already published",
+                409
+            );
+        }
+
+        throw error;
+
+    } finally {
+
+        await session.endSession();
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\publication.types.ts ==========
+
+export interface SnapshotTestCase {
+    input: string;
+    expectedOutput: string;
+    visibility: "public" | "hidden";
+    order: number;
+    explanation: string;
+}
+
+export interface SnapshotMCQ {
+    options: string[];
+    correctOptionIndex: number;
+    explanation: string;
+}
+
+export interface SnapshotCoding {
+    inputFormat: string;
+    outputFormat: string;
+    constraints: string[];
+    language: "javascript" | "typescript";
+    starterCode: string;
+    testCases: SnapshotTestCase[];
+}
+
+export interface SnapshotQuestion {
+    questionId: string;
+    title: string;
+    statement: string;
+    type: "mcq" | "coding";
+    difficulty: string;
+    skills: string[];
+    marks: number;
+    mcq?: SnapshotMCQ;
+    coding?: SnapshotCoding;
+}
+
+export interface SnapshotSection {
+    sectionId: string;
+    title: string;
+    type: "mcq" | "coding";
+    order: number;
+    questions: SnapshotQuestion[];
+}
+
+export interface AssessmentSnapshotData {
+    title: string;
+    description: string;
+    instructions: string;
+    durationMinutes: number;
+    difficulty: string;
+    skills: string[];
+    totalMarks: number;
+    totalQuestions: number;
+    sections: SnapshotSection[];
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\section.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    addSection,
+    updateSection,
+    removeSection,
+    assignQuestions,
+    removeQuestion,
+    reorderQuestions
+} from "./section.service";
+
+import { AssessmentError } from "./assessment.service";
+
+import {
+    createSectionSchema,
+    updateSectionSchema,
+    assignQuestionsSchema,
+    reorderQuestionsSchema
+} from "./section.validation";
+
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof AssessmentError) {
+
+        res.status(error.statusCode).json({
+            success: false,
+            message: error.message
+        });
+
+        return;
+    }
+
+    next(error);
+};
+
+
+// Create section
+export const create = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result =
+            createSectionSchema.safeParse(req.body);
+
+        if (!result.success) {
+
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+
+            return;
+        }
+
+        const assessment = await addSection(
+            req.params.organizationId as string,
+            req.params.assessmentId as string,
+            result.data
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Section added successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Update section
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result =
+            updateSectionSchema.safeParse(req.body);
+
+        if (!result.success) {
+
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+
+            return;
+        }
+
+        const assessment = await updateSection(
+            req.params.organizationId as string,
+            req.params.assessmentId as string,
+            req.params.sectionId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Section updated successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Remove section
+export const remove = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const assessment = await removeSection(
+            req.params.organizationId as string,
+            req.params.assessmentId as string,
+            req.params.sectionId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Section removed successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Assign questions
+export const assign = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result =
+            assignQuestionsSchema.safeParse(req.body);
+
+        if (!result.success) {
+
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+
+            return;
+        }
+
+        const assessment = await assignQuestions(
+            req.params.organizationId as string,
+            req.params.assessmentId as string,
+            req.params.sectionId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Questions assigned successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Remove question
+export const unassign = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const assessment = await removeQuestion(
+            req.params.organizationId as string,
+            req.params.assessmentId as string,
+            req.params.sectionId as string,
+            req.params.questionId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Question removed successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Reorder questions
+export const reorder = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result =
+            reorderQuestionsSchema.safeParse(req.body);
+
+        if (!result.success) {
+
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+
+            return;
+        }
+
+        const assessment = await reorderQuestions(
+            req.params.organizationId as string,
+            req.params.assessmentId as string,
+            req.params.sectionId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Questions reordered successfully",
+            assessment
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\section.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    create,
+    update,
+    remove,
+    assign,
+    unassign,
+    reorder
+} from "./section.controller";
+
+const router = Router({
+    mergeParams: true
+});
+
+
+// Create section
+router.post("/", create);
+
+
+// Update section
+router.patch("/:sectionId", update);
+
+
+// Delete section
+router.delete("/:sectionId", remove);
+
+
+// Assign questions
+router.post(
+    "/:sectionId/questions",
+    assign
+);
+
+
+// Reorder questions
+router.patch(
+    "/:sectionId/questions/reorder",
+    reorder
+);
+
+
+// Remove assigned question
+router.delete(
+    "/:sectionId/questions/:questionId",
+    unassign
+);
+
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\section.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { Assessment } from "./assessment.model";
+
+import { Question } from "../questions/question.model";
+
+import { AssessmentError } from "./assessment.service";
+
+import {
+    CreateSectionInput,
+    UpdateSectionInput,
+    AssignQuestionsInput,
+    ReorderQuestionsInput
+} from "./section.types";
+
+
+// Validate MongoDB ObjectId
+const validateId = (
+    id: string,
+    field: string
+): void => {
+
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AssessmentError(
+            `Invalid ${field}`,
+            400
+        );
+    }
+};
+
+
+// Retrieve editable assessment
+const getDraftAssessment = async (
+    organizationId: string,
+    assessmentId: string
+) => {
+
+    validateId(assessmentId, "assessment ID");
+
+    const assessment = await Assessment.findOne({
+        _id: assessmentId,
+        organizationId
+    });
+
+    if (!assessment) {
+        throw new AssessmentError(
+            "Assessment not found",
+            404
+        );
+    }
+
+    if (assessment.status !== "draft") {
+        throw new AssessmentError(
+            "Only draft assessments can be modified",
+            409
+        );
+    }
+
+    return assessment;
+};
+
+
+type AssessmentDocument = Awaited<
+    ReturnType<typeof getDraftAssessment>
+>;
+
+
+// Retrieve section from assessment
+const getSection = (
+    assessment: AssessmentDocument,
+    sectionId: string
+) => {
+
+    validateId(sectionId, "section ID");
+
+    const section = assessment.sections.id(
+        sectionId
+    );
+
+    if (!section) {
+        throw new AssessmentError(
+            "Section not found",
+            404
+        );
+    }
+
+    return section;
+};
+
+
+// Calculate total marks
+const calculateTotalMarks = async (
+    assessment: AssessmentDocument
+): Promise<number> => {
+
+    const questionIds = assessment.sections.flatMap(
+        section => section.questionIds
+    );
+
+    if (questionIds.length === 0) {
+        return 0;
+    }
+
+    const questions = await Question.find({
+        _id: {
+            $in: questionIds
+        },
+        organizationId: assessment.organizationId
+    }).select("marks");
+
+    if (questions.length !== questionIds.length) {
+        throw new AssessmentError(
+            "Assessment contains invalid question references",
+            409
+        );
+    }
+
+    return questions.reduce(
+        (total, question) => total + question.marks,
+        0
+    );
+};
+
+
+// Save assessment with concurrency protection
+const saveAssessment = async (
+    assessment: AssessmentDocument
+) => {
+
+    assessment.totalMarks =
+        await calculateTotalMarks(assessment);
+
+    const updated = await Assessment.findOneAndUpdate(
+        {
+            _id: assessment._id,
+            organizationId: assessment.organizationId,
+            status: "draft",
+            __v: assessment.__v
+        },
+        {
+            $set: {
+                sections: assessment.sections.map(
+                    section => section.toObject()
+                ),
+                totalMarks: assessment.totalMarks
+            },
+            $inc: {
+                __v: 1
+            }
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (!updated) {
+        throw new AssessmentError(
+            "Assessment changed. Please refresh and try again.",
+            409
+        );
+    }
+
+    return updated;
+};
+
+
+// Add section
+export const addSection = async (
+    organizationId: string,
+    assessmentId: string,
+    data: CreateSectionInput
+) => {
+
+    const assessment = await getDraftAssessment(
+        organizationId,
+        assessmentId
+    );
+
+    if (assessment.sections.length >= 20) {
+        throw new AssessmentError(
+            "Maximum 20 sections are allowed",
+            400
+        );
+    }
+
+    const duplicateOrder = assessment.sections.some(
+        section => section.order === data.order
+    );
+
+    if (duplicateOrder) {
+        throw new AssessmentError(
+            "A section with this order already exists",
+            409
+        );
+    }
+
+    assessment.sections.push({
+        ...data,
+        questionIds: []
+    });
+
+    return await saveAssessment(assessment);
+};
+
+
+// Update section
+export const updateSection = async (
+    organizationId: string,
+    assessmentId: string,
+    sectionId: string,
+    data: UpdateSectionInput
+) => {
+
+    const assessment = await getDraftAssessment(
+        organizationId,
+        assessmentId
+    );
+
+    const section = getSection(
+        assessment,
+        sectionId
+    );
+
+    if (data.order !== undefined) {
+
+        const duplicateOrder =
+            assessment.sections.some(
+                item =>
+                    item._id.toString() !==
+                    section._id.toString() &&
+                    item.order === data.order
+            );
+
+        if (duplicateOrder) {
+            throw new AssessmentError(
+                "A section with this order already exists",
+                409
+            );
+        }
+
+        section.order = data.order;
+    }
+
+    if (data.title !== undefined) {
+        section.title = data.title;
+    }
+
+    return await saveAssessment(assessment);
+};
+
+
+// Remove section
+export const removeSection = async (
+    organizationId: string,
+    assessmentId: string,
+    sectionId: string
+) => {
+
+    const assessment = await getDraftAssessment(
+        organizationId,
+        assessmentId
+    );
+
+    const section = getSection(
+        assessment,
+        sectionId
+    );
+
+    section.deleteOne();
+
+    return await saveAssessment(assessment);
+};
+
+
+// Assign questions to section
+export const assignQuestions = async (
+    organizationId: string,
+    assessmentId: string,
+    sectionId: string,
+    data: AssignQuestionsInput
+) => {
+
+    const assessment = await getDraftAssessment(
+        organizationId,
+        assessmentId
+    );
+
+    const section = getSection(
+        assessment,
+        sectionId
+    );
+
+    const existingQuestionIds = new Set(
+        assessment.sections.flatMap(
+            item => item.questionIds.map(
+                id => id.toString()
+            )
+        )
+    );
+
+    const duplicate = data.questionIds.some(
+        id => existingQuestionIds.has(id)
+    );
+
+    if (duplicate) {
+        throw new AssessmentError(
+            "Question already exists in this assessment",
+            409
+        );
+    }
+
+    if (
+        existingQuestionIds.size +
+        data.questionIds.length > 100
+    ) {
+        throw new AssessmentError(
+            "Maximum 100 questions per assessment",
+            400
+        );
+    }
+
+    const questions = await Question.find({
+        _id: {
+            $in: data.questionIds.map(
+                id => new mongoose.Types.ObjectId(id)
+            )
+        },
+        organizationId:
+            new mongoose.Types.ObjectId(
+                organizationId
+            ),
+        status: "active"
+    });
+
+    if (
+        questions.length !==
+        data.questionIds.length
+    ) {
+        throw new AssessmentError(
+            "One or more active questions were not found",
+            404
+        );
+    }
+
+    const invalidType = questions.some(
+        question => question.type !== section.type
+    );
+
+    if (invalidType) {
+        throw new AssessmentError(
+            "Question type must match section type",
+            400
+        );
+    }
+
+    section.questionIds.push(
+        ...data.questionIds.map(
+            id => new mongoose.Types.ObjectId(id)
+        )
+    );
+
+    return await saveAssessment(assessment);
+};
+
+
+// Remove assigned question
+export const removeQuestion = async (
+    organizationId: string,
+    assessmentId: string,
+    sectionId: string,
+    questionId: string
+) => {
+
+    validateId(questionId, "question ID");
+
+    const assessment = await getDraftAssessment(
+        organizationId,
+        assessmentId
+    );
+
+    const section = getSection(
+        assessment,
+        sectionId
+    );
+
+    const normalizedId =
+        new mongoose.Types.ObjectId(
+            questionId
+        ).toString();
+
+    const exists = section.questionIds.some(
+        id => id.toString() === normalizedId
+    );
+
+    if (!exists) {
+        throw new AssessmentError(
+            "Question not found in this section",
+            404
+        );
+    }
+
+    section.questionIds = section.questionIds.filter(
+    id => id.toString() !== normalizedId
+);
+
+    return await saveAssessment(assessment);
+};
+
+
+// Reorder assigned questions
+export const reorderQuestions = async (
+    organizationId: string,
+    assessmentId: string,
+    sectionId: string,
+    data: ReorderQuestionsInput
+) => {
+
+    const assessment = await getDraftAssessment(
+        organizationId,
+        assessmentId
+    );
+
+    const section = getSection(
+        assessment,
+        sectionId
+    );
+
+    const existingIds = new Set(
+        section.questionIds.map(
+            id => id.toString()
+        )
+    );
+
+    const validOrder =
+        data.questionIds.length === existingIds.size &&
+        data.questionIds.every(
+            id => existingIds.has(id)
+        );
+
+    if (!validOrder) {
+        throw new AssessmentError(
+            "Provide all existing question IDs in the new order",
+            400
+        );
+    }
+
+    section.questionIds.splice(
+        0,
+        section.questionIds.length,
+        ...data.questionIds.map(
+            id => new mongoose.Types.ObjectId(id)
+        )
+    );
+
+    return await saveAssessment(assessment);
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\section.types.ts ==========
+
+import { SectionType } from "./assessment.types";
+
+export interface CreateSectionInput {
+    title: string;
+    type: SectionType;
+    order: number;
+}
+
+export interface UpdateSectionInput {
+    title?: string;
+    order?: number;
+}
+
+export interface AssignQuestionsInput {
+    questionIds: string[];
+}
+
+export interface ReorderQuestionsInput {
+    questionIds: string[];
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\assessments\section.validation.ts ==========
+
+import { z } from "zod";
+
+const objectIdSchema = z.string()
+    .regex(
+        /^[a-fA-F0-9]{24}$/,
+        "Invalid MongoDB ObjectId"
+    )
+    .transform(id => id.toLowerCase());
+
+
+export const createSectionSchema = z.object({
+
+    title: z.string()
+        .trim()
+        .min(2)
+        .max(150),
+
+    type: z.enum(["mcq", "coding"]),
+
+    order: z.number()
+        .int()
+        .min(0)
+        .max(100)
+
+}).strict();
+
+
+export const updateSectionSchema = z.object({
+
+    title: z.string()
+        .trim()
+        .min(2)
+        .max(150)
+        .optional(),
+
+    order: z.number()
+        .int()
+        .min(0)
+        .max(100)
+        .optional()
+
+}).strict().refine(
+    data => Object.keys(data).length > 0,
+    "At least one field is required"
+);
+
+
+const questionIdsSchema = z.array(
+    objectIdSchema
+)
+    .min(1)
+    .max(100)
+    .refine(
+        ids => new Set(ids).size === ids.length,
+        "Duplicate question IDs are not allowed"
+    );
+
+
+export const assignQuestionsSchema = z.object({
+
+    questionIds: questionIdsSchema
+
+}).strict();
+
+
+export const reorderQuestionsSchema = z.object({
+
+    questionIds: questionIdsSchema
+
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\auth\auth.controller.ts ==========
+
+import { Request, Response } from "express";
+
+import {
+    registerUser,
+    loginUser,
+    getCurrentUser,
+    AuthError
+} from "./auth.service";
+
+import {
+    registerSchema,
+    loginSchema
+} from "./auth.validation";
+
+export const register = async (
+    req: Request,
+    res: Response
+): Promise<void> => {
+
+    try {
+        const result = registerSchema.safeParse(req.body);
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const user = await registerUser(result.data);
+
+        res.status(201).json({
+            success: true,
+            message: "User registered successfully",
+            user
+        });
+
+    } catch (error) {
+
+        if (error instanceof AuthError) {
+            res.status(error.statusCode).json({
+                success: false,
+                message: error.message
+            });
+            return;
+        }
+
+        res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    }
+};
+
+export const login = async (
+    req: Request,
+    res: Response
+): Promise<void> => {
+
+    try {
+        const result = loginSchema.safeParse(req.body);
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const data = await loginUser(result.data);
+
+        res.status(200).json({
+            success: true,
+            message: "Login successful",
+            ...data
+        });
+
+    } catch (error) {
+
+        if (error instanceof AuthError) {
+            res.status(error.statusCode).json({
+                success: false,
+                message: error.message
+            });
+            return;
+        }
+
+        res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    }
+};
+export const me = async (
+    req: Request,
+    res: Response
+): Promise<void> => {
+
+    try {
+        if (!req.user) {
+            res.status(401).json({
+                success: false,
+                message: "Authentication required"
+            });
+            return;
+        }
+
+        const user = await getCurrentUser(req.user.userId);
+
+        res.status(200).json({
+            success: true,
+            user
+        });
+
+    } catch (error) {
+
+        if (error instanceof AuthError) {
+            res.status(error.statusCode).json({
+                success: false,
+                message: error.message
+            });
+            return;
+        }
+
+        res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\auth\auth.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    register,
+    login,
+    me
+} from "./auth.controller";
+
+import { authenticate } from "../../middleware/auth.middleware";
+
+const router = Router();
+
+router.post("/register", register);
+
+router.post("/login", login);
+
+router.get("/me", authenticate, me);
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\auth\auth.service.ts ==========
+
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+import { User } from "../users/user.model";
+import { ENV } from "../../config/environment";
+import { RegisterInput, LoginInput } from "./auth.types";
+
+export class AuthError extends Error {
+    constructor(
+        message: string,
+        public statusCode: number
+    ) {
+        super(message);
+    }
+}
+
+export const registerUser = async (data: RegisterInput) => {
+
+    const existingUser = await User.findOne({
+        email: data.email
+    });
+
+    if (existingUser) {
+        throw new AuthError("Email already registered", 409);
+    }
+
+    const hashedPassword = await bcrypt.hash(
+        data.password,
+        12
+    );
+
+    try {
+        const user = await User.create({
+            name: data.name,
+            email: data.email,
+            password: hashedPassword
+        });
+
+        return {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role
+        };
+
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) {
+            throw new AuthError("Email already registered", 409);
+        }
+
+        throw error;
+    }
+};
+
+export const loginUser = async (data: LoginInput) => {
+
+    const user = await User.findOne({
+        email: data.email
+    }).select("+password");
+
+    if (!user || !user.isActive) {
+        throw new AuthError("Invalid email or password", 401);
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+        data.password,
+        user.password
+    );
+
+    if (!isPasswordValid) {
+        throw new AuthError("Invalid email or password", 401);
+    }
+
+    const token = jwt.sign(
+        {
+            userId: user._id.toString()
+        },
+        ENV.JWT_SECRET,
+        {
+            expiresIn: "1h",
+            algorithm: "HS256"
+        }
+    );
+
+    return {
+        token,
+        user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role
+        }
+    };
+};
+export const getCurrentUser = async (userId: string) => {
+
+    const user = await User.findById(userId);
+
+    if (!user || !user.isActive) {
+        throw new AuthError("User not found or inactive", 401);
+    }
+
+    return {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isEmailVerified: user.isEmailVerified,
+        createdAt: user.createdAt
+    };
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\auth\auth.types.ts ==========
+
+export interface RegisterInput {
+    name: string;
+    email: string;
+    password: string;
+}
+
+export interface LoginInput {
+    email: string;
+    password: string;
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\auth\auth.validation.ts ==========
+
+import { z } from "zod";
+
+export const registerSchema = z.object({
+    name: z.string().trim().min(2).max(100),
+
+    email: z.string().trim().email().toLowerCase(),
+
+    password: z.string().min(8).refine(
+        (password) => Buffer.byteLength(password, "utf8") <= 72,
+        "Password must not exceed 72 bytes"
+    )
+}).strict();
+
+export const loginSchema = z.object({
+    email: z.string().trim().email().toLowerCase(),
+
+    password: z.string().min(1).refine(
+        (password) => Buffer.byteLength(password, "utf8") <= 72,
+        "Password must not exceed 72 bytes"
+    )
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\candidates\candidate.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    createCandidate,
+    getCandidates,
+    getCandidateById,
+    updateCandidate,
+    updateCandidateStatus,
+    archiveCandidate,
+    CandidateError
+} from "./candidate.service";
+
+import {
+    createCandidateSchema,
+    updateCandidateSchema,
+    updateCandidateStatusSchema,
+    candidateFiltersSchema
+} from "./candidate.validation";
+
+
+// Common error handler
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof CandidateError) {
+
+        res.status(error.statusCode).json({
+
+            success: false,
+
+            message: error.message
+
+        });
+
+        return;
+    }
+
+    next(error);
+};
+
+
+// Create candidate
+
+export const create = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        if (!req.user) {
+
+            res.status(401).json({
+
+                success: false,
+
+                message: "Authentication required"
+
+            });
+
+            return;
+        }
+
+        const validation =
+            createCandidateSchema.safeParse(
+                req.body
+            );
+
+        if (!validation.success) {
+
+            res.status(400).json({
+
+                success: false,
+
+                message: "Validation failed",
+
+                errors: validation.error.issues
+
+            });
+
+            return;
+        }
+
+        const candidate =
+            await createCandidate(
+
+                req.params.organizationId as string,
+
+                req.user.userId,
+
+                validation.data
+
+            );
+
+        res.status(201).json({
+
+            success: true,
+
+            message: "Candidate created successfully",
+
+            candidate
+
+        });
+
+    } catch (error) {
+
+        handleError(error, res, next);
+    }
+};
+
+
+// Get all candidates
+
+export const getAll = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const validation =
+            candidateFiltersSchema.safeParse(
+                req.query
+            );
+
+        if (!validation.success) {
+
+            res.status(400).json({
+
+                success: false,
+
+                message: "Invalid query parameters",
+
+                errors: validation.error.issues
+
+            });
+
+            return;
+        }
+
+        const result = await getCandidates(
+
+            req.params.organizationId as string,
+
+            validation.data
+
+        );
+
+        res.status(200).json({
+
+            success: true,
+
+            ...result
+
+        });
+
+    } catch (error) {
+
+        handleError(error, res, next);
+    }
+};
+
+
+// Get candidate by ID
+
+export const getById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const candidate =
+            await getCandidateById(
+
+                req.params.organizationId as string,
+
+                req.params.candidateId as string
+
+            );
+
+        res.status(200).json({
+
+            success: true,
+
+            candidate
+
+        });
+
+    } catch (error) {
+
+        handleError(error, res, next);
+    }
+};
+
+
+// Update candidate profile
+
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const validation =
+            updateCandidateSchema.safeParse(
+                req.body
+            );
+
+        if (!validation.success) {
+
+            res.status(400).json({
+
+                success: false,
+
+                message: "Validation failed",
+
+                errors: validation.error.issues
+
+            });
+
+            return;
+        }
+
+        const candidate =
+            await updateCandidate(
+
+                req.params.organizationId as string,
+
+                req.params.candidateId as string,
+
+                validation.data
+
+            );
+
+        res.status(200).json({
+
+            success: true,
+
+            message: "Candidate updated successfully",
+
+            candidate
+
+        });
+
+    } catch (error) {
+
+        handleError(error, res, next);
+    }
+};
+
+
+// Update application status
+
+export const updateStatus = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const validation =
+            updateCandidateStatusSchema.safeParse(
+                req.body
+            );
+
+        if (!validation.success) {
+
+            res.status(400).json({
+
+                success: false,
+
+                message: "Invalid candidate status",
+
+                errors: validation.error.issues
+
+            });
+
+            return;
+        }
+
+        const candidate =
+            await updateCandidateStatus(
+
+                req.params.organizationId as string,
+
+                req.params.candidateId as string,
+
+                validation.data.status
+
+            );
+
+        res.status(200).json({
+
+            success: true,
+
+            message: "Candidate status updated successfully",
+
+            candidate
+
+        });
+
+    } catch (error) {
+
+        handleError(error, res, next);
+    }
+};
+
+
+// Archive candidate
+
+export const archive = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const candidate =
+            await archiveCandidate(
+
+                req.params.organizationId as string,
+
+                req.params.candidateId as string
+
+            );
+
+        res.status(200).json({
+
+            success: true,
+
+            message: "Candidate archived successfully",
+
+            candidate
+
+        });
+
+    } catch (error) {
+
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\candidates\candidate.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+import {
+    CANDIDATE_STATUSES
+} from "./candidate.types";
+
+
+const candidateSchema = new Schema(
+    {
+        organizationId: {
+            type: Schema.Types.ObjectId,
+            ref: "Organization",
+            required: true,
+            immutable: true
+        },
+
+        jobId: {
+            type: Schema.Types.ObjectId,
+            ref: "Job",
+            required: true,
+            immutable: true
+        },
+
+        createdBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+            immutable: true
+        },
+
+        name: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 100
+        },
+
+        email: {
+            type: String,
+            required: true,
+            lowercase: true,
+            trim: true,
+            maxlength: 254
+        },
+
+        phone: {
+            type: String,
+            default: ""
+        },
+
+        location: {
+            type: String,
+            default: ""
+        },
+
+        experienceYears: {
+            type: Number,
+            min: 0,
+            max: 60,
+            default: 0
+        },
+
+        currentCompany: {
+            type: String,
+            default: ""
+        },
+
+        skills: {
+            type: [String],
+            default: []
+        },
+
+        resumeUrl: {
+            type: String,
+            default: ""
+        },
+
+        linkedinUrl: {
+            type: String,
+            default: ""
+        },
+
+        githubUrl: {
+            type: String,
+            default: ""
+        },
+
+        status: {
+            type: String,
+            enum: CANDIDATE_STATUSES,
+            default: "applied",
+            required: true
+        },
+
+        statusUpdatedAt: {
+            type: Date,
+            default: Date.now
+        },
+
+        isActive: {
+            type: Boolean,
+            default: true
+        }
+    },
+    {
+        timestamps: true,
+        optimisticConcurrency: true
+    }
+);
+
+
+// Prevent duplicate applications for the same job
+
+candidateSchema.index(
+    {
+        organizationId: 1,
+        jobId: 1,
+        email: 1
+    },
+    {
+        unique: true
+    }
+);
+
+
+// Organization and status filtering
+
+candidateSchema.index({
+    organizationId: 1,
+    status: 1,
+    createdAt: -1
+});
+
+
+// Job-based filtering
+
+candidateSchema.index({
+    organizationId: 1,
+    jobId: 1,
+    createdAt: -1
+});
+
+
+export const Candidate = mongoose.model(
+    "Candidate",
+    candidateSchema
+);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\candidates\candidate.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    create,
+    getAll,
+    getById,
+    update,
+    updateStatus,
+    archive
+} from "./candidate.controller";
+
+import {
+    authorizeOrganization
+} from "../../middleware/organization.middleware";
+
+
+const router = Router({
+    mergeParams: true
+});
+
+
+// Organization authorization
+
+router.use(
+    authorizeOrganization(
+        "owner",
+        "recruiter"
+    )
+);
+
+
+// Candidate routes
+
+router.post("/", create);
+
+router.get("/", getAll);
+
+router.get(
+    "/:candidateId",
+    getById
+);
+
+router.patch(
+    "/:candidateId",
+    update
+);
+
+router.patch(
+    "/:candidateId/status",
+    updateStatus
+);
+
+router.patch(
+    "/:candidateId/archive",
+    archive
+);
+
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\candidates\candidate.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { Candidate } from "./candidate.model";
+
+import { Job } from "../jobs/job.model";
+
+import {
+    CreateCandidateInput,
+    UpdateCandidateInput,
+    CandidateFilters,
+    CandidateStatus
+} from "./candidate.types";
+
+
+// Custom candidate error
+
+export class CandidateError extends Error {
+
+    constructor(
+        message: string,
+        public statusCode: number
+    ) {
+        super(message);
+        this.name = "CandidateError";
+    }
+}
+
+
+// Validate MongoDB ID
+
+const validateId = (
+    id: string,
+    field: string
+): void => {
+
+    if (!mongoose.isValidObjectId(id)) {
+
+        throw new CandidateError(
+            `Invalid ${field}`,
+            400
+        );
+    }
+};
+
+
+// Escape regex characters for safe search
+
+const escapeRegex = (value: string): string => {
+
+    return value.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+    );
+};
+
+
+// Handle duplicate candidate error
+
+const handleDuplicateError = (
+    error: unknown
+): never => {
+
+    if (
+        error instanceof mongoose.mongo.MongoServerError &&
+        error.code === 11000
+    ) {
+
+        throw new CandidateError(
+            "Candidate has already applied for this job",
+            409
+        );
+    }
+
+    throw error;
+};
+
+
+// Create candidate
+
+export const createCandidate = async (
+    organizationId: string,
+    userId: string,
+    data: CreateCandidateInput
+) => {
+
+    validateId(organizationId, "organization ID");
+    validateId(userId, "user ID");
+    validateId(data.jobId, "job ID");
+
+
+    // Check associated job
+
+    const job = await Job.findOne({
+
+        _id: data.jobId,
+        organizationId
+
+    });
+
+    if (!job) {
+
+        throw new CandidateError(
+            "Job not found",
+            404
+        );
+    }
+
+    if (
+        job.status === "closed" ||
+        job.status === "archived"
+    ) {
+
+        throw new CandidateError(
+            "Cannot add candidates to a closed or archived job",
+            409
+        );
+    }
+
+
+    // Normalize email
+
+    const email = data.email
+        .trim()
+        .toLowerCase();
+
+
+    // Check existing application
+
+    const existingCandidate =
+        await Candidate.findOne({
+
+            organizationId,
+            jobId: data.jobId,
+            email
+
+        });
+
+    if (existingCandidate) {
+
+        throw new CandidateError(
+            "Candidate has already applied for this job",
+            409
+        );
+    }
+
+
+    // Create candidate
+
+    try {
+
+        const candidate = await Candidate.create({
+
+            ...data,
+
+            email,
+
+            organizationId,
+
+            createdBy: userId,
+
+            status: "applied",
+
+            isActive: true
+
+        });
+
+        return candidate;
+
+    } catch (error) {
+
+        return handleDuplicateError(error);
+    }
+};
+
+
+// Get all candidates
+
+export const getCandidates = async (
+    organizationId: string,
+    filters: CandidateFilters
+) => {
+
+    validateId(
+        organizationId,
+        "organization ID"
+    );
+
+    const query: {
+    organizationId: mongoose.Types.ObjectId;
+    isActive: boolean;
+    jobId?: mongoose.Types.ObjectId;
+    status?: CandidateStatus;
+    $or?: {
+        name?: { $regex: string; $options: string };
+        email?: { $regex: string; $options: string };
+    }[];
+} = {
+    organizationId: new mongoose.Types.ObjectId(organizationId),
+    isActive: true
+};
+
+
+    // Filter by job
+
+    if (filters.jobId) {
+
+        validateId(
+            filters.jobId,
+            "job ID"
+        );
+
+        query.jobId =
+            new mongoose.Types.ObjectId(
+                filters.jobId
+            );
+    }
+
+
+    // Filter by status
+
+    if (filters.status) {
+
+        query.status = filters.status;
+    }
+
+
+    // Search by name or email
+
+    if (filters.search) {
+
+        const search = escapeRegex(
+            filters.search
+        );
+
+        query.$or = [
+
+            {
+                name: {
+                    $regex: search,
+                    $options: "i"
+                }
+            },
+
+            {
+                email: {
+                    $regex: search,
+                    $options: "i"
+                }
+            }
+        ];
+    }
+
+
+    // Pagination
+
+    const skip =
+        (filters.page - 1) * filters.limit;
+
+
+    const [candidates, total] =
+        await Promise.all([
+
+            Candidate.find(query)
+                .populate(
+                    "jobId",
+                    "title department status"
+                )
+                .sort({
+                    createdAt: -1,
+                    _id: -1
+                })
+                .skip(skip)
+                .limit(filters.limit),
+
+            Candidate.countDocuments(query)
+
+        ]);
+
+
+    return {
+
+        candidates,
+
+        pagination: {
+
+            page: filters.page,
+
+            limit: filters.limit,
+
+            total,
+
+            totalPages: Math.ceil(
+                total / filters.limit
+            )
+        }
+    };
+};
+
+
+// Get candidate by ID
+
+export const getCandidateById = async (
+    organizationId: string,
+    candidateId: string
+) => {
+
+    validateId(
+        organizationId,
+        "organization ID"
+    );
+
+    validateId(
+        candidateId,
+        "candidate ID"
+    );
+
+    const candidate = await Candidate.findOne({
+
+        _id: candidateId,
+
+        organizationId,
+
+        isActive: true
+
+    }).populate(
+        "jobId",
+        "title department status"
+    );
+
+    if (!candidate) {
+
+        throw new CandidateError(
+            "Candidate not found",
+            404
+        );
+    }
+
+    return candidate;
+};
+
+
+// Update candidate profile
+
+export const updateCandidate = async (
+    organizationId: string,
+    candidateId: string,
+    data: UpdateCandidateInput
+) => {
+
+    validateId(
+        organizationId,
+        "organization ID"
+    );
+
+    validateId(
+        candidateId,
+        "candidate ID"
+    );
+
+    const candidate = await Candidate.findOne({
+
+        _id: candidateId,
+
+        organizationId,
+
+        isActive: true
+    });
+
+    if (!candidate) {
+
+        throw new CandidateError(
+            "Candidate not found",
+            404
+        );
+    }
+
+
+    const terminalStatuses = [
+        "hired",
+        "rejected",
+        "withdrawn"
+    ];
+
+    if (
+        terminalStatuses.includes(
+            candidate.status
+        )
+    ) {
+
+        throw new CandidateError(
+            "Cannot modify a finalized application",
+            409
+        );
+    }
+
+
+    // Check email update
+
+    if (data.email) {
+
+        data.email = data.email
+            .trim()
+            .toLowerCase();
+
+        if (data.email !== candidate.email) {
+
+            if (candidate.status !== "applied") {
+
+                throw new CandidateError(
+                    "Email cannot be changed after the invitation stage",
+                    409
+                );
+            }
+
+            const existingCandidate =
+                await Candidate.findOne({
+
+                    _id: {
+                        $ne: candidateId
+                    },
+
+                    organizationId,
+
+                    jobId: candidate.jobId,
+
+                    email: data.email
+
+                });
+
+            if (existingCandidate) {
+
+                throw new CandidateError(
+                    "Candidate email already exists for this job",
+                    409
+                );
+            }
+        }
+    }
+
+
+    try {
+
+        const updatedCandidate =
+            await Candidate.findOneAndUpdate(
+
+                {
+                    _id: candidateId,
+
+                    organizationId,
+
+                    isActive: true,
+
+                    __v: candidate.__v
+                },
+
+                {
+                    $set: data,
+
+                    $inc: {
+                        __v: 1
+                    }
+                },
+
+                {
+                    new: true,
+
+                    runValidators: true
+                }
+            );
+
+        if (!updatedCandidate) {
+
+            throw new CandidateError(
+                "Candidate changed. Please refresh and try again.",
+                409
+            );
+        }
+
+        return updatedCandidate;
+
+    } catch (error) {
+
+        return handleDuplicateError(error);
+    }
+};
+
+
+// Allowed recruiter-controlled status transitions
+
+const allowedTransitions: Record<
+    CandidateStatus,
+    CandidateStatus[]
+> = {
+
+    applied: [
+        "rejected",
+        "withdrawn"
+    ],
+
+    invited: [
+        "rejected",
+        "withdrawn"
+    ],
+
+    "assessment-in-progress": [
+        "withdrawn"
+    ],
+
+    "assessment-completed": [
+        "shortlisted",
+        "rejected",
+        "withdrawn"
+    ],
+
+    shortlisted: [
+        "rejected",
+        "withdrawn"
+    ],
+
+    interview: [
+        "hired",
+        "rejected",
+        "withdrawn"
+    ],
+
+    hired: [],
+
+    rejected: [],
+
+    withdrawn: []
+};
+
+
+// Update candidate application status
+
+export const updateCandidateStatus = async (
+    organizationId: string,
+    candidateId: string,
+    newStatus: CandidateStatus
+) => {
+
+    validateId(
+        organizationId,
+        "organization ID"
+    );
+
+    validateId(
+        candidateId,
+        "candidate ID"
+    );
+
+    const candidate = await Candidate.findOne({
+
+        _id: candidateId,
+
+        organizationId,
+
+        isActive: true
+
+    });
+
+    if (!candidate) {
+
+        throw new CandidateError(
+            "Candidate not found",
+            404
+        );
+    }
+
+    const currentStatus =
+        candidate.status as CandidateStatus;
+
+
+    // Return unchanged if status is already set
+
+    if (currentStatus === newStatus) {
+
+        return candidate;
+    }
+
+
+    // Validate status transition
+
+    const allowed =
+        allowedTransitions[currentStatus] ?? [];
+
+    if (!allowed.includes(newStatus)) {
+
+        throw new CandidateError(
+            `Cannot change candidate status from ${currentStatus} to ${newStatus}`,
+            409
+        );
+    }
+
+
+    // Update status
+
+    const updatedCandidate =
+        await Candidate.findOneAndUpdate(
+
+            {
+                _id: candidateId,
+
+                organizationId,
+
+                isActive: true,
+
+                status: currentStatus,
+
+                __v: candidate.__v
+            },
+
+            {
+                $set: {
+
+                    status: newStatus,
+
+                    statusUpdatedAt: new Date()
+                },
+
+                $inc: {
+                    __v: 1
+                }
+            },
+
+            {
+                new: true,
+
+                runValidators: true
+            }
+        );
+
+    if (!updatedCandidate) {
+
+        throw new CandidateError(
+            "Candidate status changed. Please try again.",
+            409
+        );
+    }
+
+    return updatedCandidate;
+};
+
+
+// Archive candidate
+
+export const archiveCandidate = async (
+    organizationId: string,
+    candidateId: string
+) => {
+
+    validateId(
+        organizationId,
+        "organization ID"
+    );
+
+    validateId(
+        candidateId,
+        "candidate ID"
+    );
+
+    const candidate = await Candidate.findOne({
+
+        _id: candidateId,
+
+        organizationId,
+
+        isActive: true
+
+    });
+
+    if (!candidate) {
+
+        throw new CandidateError(
+            "Candidate not found",
+            404
+        );
+    }
+
+    const allowedStatuses = [
+        "applied",
+        "hired",
+        "rejected",
+        "withdrawn"
+    ];
+
+    if (
+        !allowedStatuses.includes(
+            candidate.status
+        )
+    ) {
+
+        throw new CandidateError(
+            "Cannot archive an active recruitment process",
+            409
+        );
+    }
+
+
+    const archivedCandidate =
+        await Candidate.findOneAndUpdate(
+
+            {
+                _id: candidateId,
+
+                organizationId,
+
+                isActive: true,
+
+                __v: candidate.__v
+            },
+
+            {
+                $set: {
+                    isActive: false
+                },
+
+                $inc: {
+                    __v: 1
+                }
+            },
+
+            {
+                new: true,
+
+                runValidators: true
+            }
+        );
+
+    if (!archivedCandidate) {
+
+        throw new CandidateError(
+            "Candidate changed. Please try again.",
+            409
+        );
+    }
+
+    return archivedCandidate;
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\candidates\candidate.types.ts ==========
+
+export const CANDIDATE_STATUSES = [
+    "applied",
+    "invited",
+    "assessment-in-progress",
+    "assessment-completed",
+    "shortlisted",
+    "interview",
+    "hired",
+    "rejected",
+    "withdrawn"
+] as const;
+
+export type CandidateStatus =
+    typeof CANDIDATE_STATUSES[number];
+
+
+export interface CreateCandidateInput {
+    jobId: string;
+    name: string;
+    email: string;
+    phone?: string;
+    location?: string;
+    experienceYears?: number;
+    currentCompany?: string;
+    skills?: string[];
+    resumeUrl?: string;
+    linkedinUrl?: string;
+    githubUrl?: string;
+}
+
+
+export type UpdateCandidateInput = Partial<
+    Omit<CreateCandidateInput, "jobId">
+>;
+
+
+export interface UpdateCandidateStatusInput {
+    status: CandidateStatus;
+}
+
+
+export interface CandidateFilters {
+    jobId?: string;
+    status?: CandidateStatus;
+    search?: string;
+    page: number;
+    limit: number;
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\candidates\candidate.validation.ts ==========
+
+import { z } from "zod";
+
+import {
+    CANDIDATE_STATUSES
+} from "./candidate.types";
+
+
+const objectIdSchema = z.string().regex(
+    /^[a-fA-F0-9]{24}$/,
+    "Invalid MongoDB ObjectId"
+);
+
+
+const optionalUrlSchema = z.union([
+    z.string()
+        .max(2048)
+        .url()
+        .refine(
+            value => /^https?:\/\//i.test(value),
+            "Only HTTP and HTTPS URLs are allowed"
+        ),
+    z.literal("")
+]).optional();
+
+
+// Create candidate validation
+
+export const createCandidateSchema = z.object({
+
+    jobId: objectIdSchema,
+
+    name: z.string()
+        .trim()
+        .min(2)
+        .max(100),
+
+    email: z.string()
+        .trim()
+        .email()
+        .max(254)
+        .toLowerCase(),
+
+    phone: z.union([
+        z.string()
+            .trim()
+            .regex(
+                /^\+?[0-9\s()-]{7,20}$/,
+                "Invalid phone number"
+            ),
+        z.literal("")
+    ]).optional(),
+
+    location: z.string()
+        .trim()
+        .max(150)
+        .optional(),
+
+    experienceYears: z.number()
+        .min(0)
+        .max(60)
+        .optional(),
+
+    currentCompany: z.string()
+        .trim()
+        .max(150)
+        .optional(),
+
+    skills: z.array(
+        z.string().trim().min(1).max(100)
+    )
+        .max(50)
+        .optional(),
+
+    resumeUrl: optionalUrlSchema,
+
+    linkedinUrl: optionalUrlSchema,
+
+    githubUrl: optionalUrlSchema
+
+}).strict();
+
+
+// Update candidate validation
+
+export const updateCandidateSchema =
+    createCandidateSchema
+        .omit({
+            jobId: true
+        })
+        .partial()
+        .refine(
+            data => Object.keys(data).length > 0,
+            {
+                message: "Provide at least one field to update"
+            }
+        );
+
+
+// Update candidate status validation
+
+export const updateCandidateStatusSchema =
+    z.object({
+
+        status: z.enum(CANDIDATE_STATUSES)
+
+    }).strict();
+
+
+// Candidate search and filtering
+
+export const candidateFiltersSchema = z.object({
+
+    jobId: objectIdSchema.optional(),
+
+    status: z.enum(
+        CANDIDATE_STATUSES
+    ).optional(),
+
+    search: z.string()
+        .trim()
+        .min(1)
+        .max(100)
+        .optional(),
+
+    page: z.coerce.number()
+        .int()
+        .min(1)
+        .max(10000)
+        .default(1),
+
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(10)
+
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\jobs\job.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    createJob,
+    getJobs,
+    getJobById,
+    updateJob,
+    updateJobStatus,
+    JobError
+} from "./job.service";
+
+import {
+    createJobSchema,
+    updateJobSchema,
+    updateJobStatusSchema,
+    jobFiltersSchema
+} from "./job.validation";
+
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof JobError) {
+        res.status(error.statusCode).json({
+            success: false,
+            message: error.message
+        });
+        return;
+    }
+
+    next(error);
+};
+
+
+// Create job
+export const create = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = createJobSchema.safeParse(req.body);
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const job = await createJob(
+            req.params.organizationId as string,
+            req.user!.userId,
+            result.data
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Job created successfully",
+            job
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get all jobs
+export const getAll = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = jobFiltersSchema.safeParse(
+            req.query
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid query parameters",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const data = await getJobs(
+            req.params.organizationId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            ...data
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get individual job
+export const getById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const job = await getJobById(
+            req.params.organizationId as string,
+            req.params.jobId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            job
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Update job
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = updateJobSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const job = await updateJob(
+            req.params.organizationId as string,
+            req.params.jobId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Job updated successfully",
+            job
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Update job status
+export const changeStatus = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = updateJobStatusSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid job status",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const job = await updateJobStatus(
+            req.params.organizationId as string,
+            req.params.jobId as string,
+            result.data.status
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Job status updated successfully",
+            job
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\jobs\job.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+const jobSchema = new Schema(
+    {
+        organizationId: {
+            type: Schema.Types.ObjectId,
+            ref: "Organization",
+            required: true
+        },
+
+        createdBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true
+        },
+
+        title: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        description: {
+            type: String,
+            required: true
+        },
+
+        department: {
+            type: String,
+            default: ""
+        },
+
+        location: {
+            type: String,
+            default: ""
+        },
+
+        employmentType: {
+            type: String,
+            enum: [
+                "full-time",
+                "part-time",
+                "internship",
+                "contract"
+            ],
+            required: true
+        },
+
+        workMode: {
+            type: String,
+            enum: ["remote", "onsite", "hybrid"],
+            required: true
+        },
+
+        requiredSkills: {
+            type: [String],
+            default: []
+        },
+
+        preferredSkills: {
+            type: [String],
+            default: []
+        },
+
+        experienceLevel: {
+            type: String,
+            enum: [
+                "fresher",
+                "junior",
+                "mid-level",
+                "senior",
+                "lead"
+            ],
+            required: true
+        },
+
+        minExperience: {
+            type: Number,
+            min: 0,
+            default: 0
+        },
+
+        openings: {
+            type: Number,
+            min: 1,
+            default: 1
+        },
+
+        status: {
+            type: String,
+            enum: [
+                "draft",
+                "published",
+                "closed",
+                "archived"
+            ],
+            default: "draft"
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+jobSchema.index({
+    organizationId: 1,
+    status: 1
+});
+
+jobSchema.index({
+    organizationId: 1,
+    createdAt: -1
+});
+
+export const Job = mongoose.model("Job", jobSchema);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\jobs\job.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    create,
+    getAll,
+    getById,
+    update,
+    changeStatus
+} from "./job.controller";
+
+import {
+    authorizeOrganization
+} from "../../middleware/organization.middleware";
+
+const router = Router({
+    mergeParams: true
+});
+
+router.use(
+    authorizeOrganization("owner", "recruiter")
+);
+
+router.post("/", create);
+
+router.get("/", getAll);
+
+router.get("/:jobId", getById);
+
+router.patch("/:jobId", update);
+
+router.patch("/:jobId/status", changeStatus);
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\jobs\job.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { Job } from "./job.model";
+
+import {
+    CreateJobInput,
+    UpdateJobInput,
+    JobFilters,
+    JobStatus
+} from "./job.types";
+
+
+export class JobError extends Error {
+
+    constructor(
+        message: string,
+        public statusCode: number
+    ) {
+        super(message);
+    }
+}
+
+
+const validateJobId = (jobId: string): void => {
+
+    if (!mongoose.isValidObjectId(jobId)) {
+        throw new JobError("Invalid job ID", 400);
+    }
+};
+
+
+// Create job
+export const createJob = async (
+    organizationId: string,
+    userId: string,
+    data: CreateJobInput
+) => {
+
+    return await Job.create({
+        ...data,
+        organizationId,
+        createdBy: userId,
+        status: "draft"
+    });
+};
+
+
+// Retrieve organization jobs
+export const getJobs = async (
+    organizationId: string,
+    filters: JobFilters
+) => {
+
+    const { page, limit, status } = filters;
+
+    const query = {
+        organizationId: new mongoose.Types.ObjectId(
+            organizationId
+        ),
+        status: status ?? { $ne: "archived" as const }
+    };
+
+    const skip = (page - 1) * limit;
+
+    const [jobs, total] = await Promise.all([
+
+        Job.find(query)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip(skip)
+            .limit(limit),
+
+        Job.countDocuments(query)
+
+    ]);
+
+    return {
+        jobs,
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit)
+        }
+    };
+};
+
+// Retrieve individual job
+export const getJobById = async (
+    organizationId: string,
+    jobId: string
+) => {
+
+    validateJobId(jobId);
+
+    const job = await Job.findOne({
+        _id: jobId,
+        organizationId
+    });
+
+    if (!job) {
+        throw new JobError("Job not found", 404);
+    }
+
+    return job;
+};
+
+
+// Update job
+export const updateJob = async (
+    organizationId: string,
+    jobId: string,
+    data: UpdateJobInput
+) => {
+
+    validateJobId(jobId);
+
+    const job = await Job.findOneAndUpdate(
+        {
+            _id: jobId,
+            organizationId,
+            status: {
+                $in: ["draft", "published"]
+            }
+        },
+        {
+            $set: data
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (!job) {
+
+        await getJobById(organizationId, jobId);
+
+        throw new JobError(
+            "Closed or archived jobs cannot be edited",
+            409
+        );
+    }
+
+    return job;
+};
+
+
+// Allowed status transitions
+const allowedTransitions: Record<
+    JobStatus,
+    JobStatus[]
+> = {
+    draft: ["published", "archived"],
+    published: ["closed"],
+    closed: ["archived"],
+    archived: []
+};
+
+
+// Update job status
+export const updateJobStatus = async (
+    organizationId: string,
+    jobId: string,
+    newStatus: JobStatus
+) => {
+
+    const job = await getJobById(
+        organizationId,
+        jobId
+    );
+
+    const currentStatus = job.status as JobStatus;
+
+    if (currentStatus === newStatus) {
+        return job;
+    }
+
+    if (
+        !allowedTransitions[currentStatus]
+            .includes(newStatus)
+    ) {
+        throw new JobError(
+            `Cannot change status from ${currentStatus} to ${newStatus}`,
+            409
+        );
+    }
+
+    const updated = await Job.findOneAndUpdate(
+        {
+            _id: jobId,
+            organizationId,
+            status: currentStatus
+        },
+        {
+            $set: { status: newStatus }
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (!updated) {
+        throw new JobError(
+            "Job status changed. Please try again.",
+            409
+        );
+    }
+
+    return updated;
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\jobs\job.types.ts ==========
+
+export type EmploymentType =
+    | "full-time"
+    | "part-time"
+    | "internship"
+    | "contract";
+
+export type WorkMode =
+    | "remote"
+    | "onsite"
+    | "hybrid";
+
+export type ExperienceLevel =
+    | "fresher"
+    | "junior"
+    | "mid-level"
+    | "senior"
+    | "lead";
+
+export type JobStatus =
+    | "draft"
+    | "published"
+    | "closed"
+    | "archived";
+
+export interface CreateJobInput {
+    title: string;
+    description: string;
+    department?: string;
+    location?: string;
+    employmentType: EmploymentType;
+    workMode: WorkMode;
+    requiredSkills: string[];
+    preferredSkills?: string[];
+    experienceLevel: ExperienceLevel;
+    minExperience?: number;
+    openings?: number;
+}
+
+export type UpdateJobInput =
+    Partial<CreateJobInput>;
+
+export interface JobFilters {
+    status?: JobStatus;
+    page: number;
+    limit: number;
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\jobs\job.validation.ts ==========
+
+import { z } from "zod";
+
+export const jobStatusSchema = z.enum([
+    "draft",
+    "published",
+    "closed",
+    "archived"
+]);
+
+export const createJobSchema = z.object({
+
+    title: z.string().trim().min(2).max(150),
+
+    description: z.string().trim().min(20).max(20000),
+
+    department: z.string().trim().max(100).optional(),
+
+    location: z.string().trim().max(150).optional(),
+
+    employmentType: z.enum([
+        "full-time",
+        "part-time",
+        "internship",
+        "contract"
+    ]),
+
+    workMode: z.enum([
+        "remote",
+        "onsite",
+        "hybrid"
+    ]),
+
+    requiredSkills: z.array(
+        z.string().trim().min(1).max(100)
+    ).min(1).max(50),
+
+    preferredSkills: z.array(
+        z.string().trim().min(1).max(100)
+    ).max(50).optional(),
+
+    experienceLevel: z.enum([
+        "fresher",
+        "junior",
+        "mid-level",
+        "senior",
+        "lead"
+    ]),
+
+    minExperience: z.number()
+        .min(0)
+        .max(50)
+        .optional(),
+
+    openings: z.number()
+        .int()
+        .min(1)
+        .max(10000)
+        .optional()
+
+}).strict();
+
+
+export const updateJobSchema =
+    createJobSchema.partial().refine(
+        (data) => Object.keys(data).length > 0,
+        "At least one field is required"
+    );
+
+
+export const updateJobStatusSchema = z.object({
+
+    status: jobStatusSchema
+
+}).strict();
+
+
+export const jobFiltersSchema = z.object({
+
+    status: jobStatusSchema.optional(),
+
+    page: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100000)
+        .default(1),
+
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(10)
+
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\membership.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    addMember,
+    getMembers,
+    updateMember,
+    removeMember
+} from "./membership.service";
+
+import {
+    addMemberSchema,
+    updateMemberSchema
+} from "./membership.validation";
+
+import { OrganizationError } from "./organization.service";
+
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof OrganizationError) {
+        res.status(error.statusCode).json({
+            success: false,
+            message: error.message
+        });
+        return;
+    }
+
+    next(error);
+};
+
+
+export const add = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = addMemberSchema.safeParse(req.body);
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const membership = await addMember(
+            req.params.organizationId as string,
+            result.data
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Member added successfully",
+            membership
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+export const getAll = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const members = await getMembers(
+            req.params.organizationId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            count: members.length,
+            members
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = updateMemberSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const membership = await updateMember(
+            req.params.organizationId as string,
+            req.params.membershipId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Member role updated",
+            membership
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+export const remove = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = await removeMember(
+            req.params.organizationId as string,
+            req.params.membershipId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            ...result
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\membership.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+const membershipSchema = new Schema(
+    {
+        userId: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true
+        },
+
+        organizationId: {
+            type: Schema.Types.ObjectId,
+            ref: "Organization",
+            required: true
+        },
+
+        role: {
+            type: String,
+            enum: ["owner", "recruiter", "interviewer"],
+            required: true
+        },
+
+        isActive: {
+            type: Boolean,
+            default: true
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+membershipSchema.index(
+    { userId: 1, organizationId: 1 },
+    { unique: true }
+);
+
+export const Membership = mongoose.model(
+    "Membership",
+    membershipSchema
+);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\membership.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    add,
+    getAll,
+    update,
+    remove
+} from "./membership.controller";
+
+import {
+    authorizeOrganization
+} from "../../middleware/organization.middleware";
+
+const router = Router({
+    mergeParams: true
+});
+
+router.use(authorizeOrganization("owner"));
+
+router.post("/", add);
+
+router.get("/", getAll);
+
+router.patch("/:membershipId", update);
+
+router.delete("/:membershipId", remove);
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\membership.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { User } from "../users/user.model";
+import { Membership } from "./membership.model";
+import { OrganizationError } from "./organization.service";
+
+import {
+    AddMemberInput,
+    UpdateMemberInput
+} from "./membership.types";
+
+
+// Add a new member
+export const addMember = async (
+    organizationId: string,
+    data: AddMemberInput
+) => {
+
+    const user = await User.findOne({
+        email: data.email,
+        isActive: true
+    });
+
+    if (!user) {
+        throw new OrganizationError(
+            "Registered user not found",
+            404
+        );
+    }
+
+    const existingMember = await Membership.findOne({
+        userId: user._id,
+        organizationId
+    });
+
+    if (existingMember) {
+
+        if (existingMember.role === "owner") {
+            throw new OrganizationError(
+                "Owner membership cannot be modified",
+                403
+            );
+        }
+
+        if (existingMember.isActive) {
+            throw new OrganizationError(
+                "User is already a member",
+                409
+            );
+        }
+
+        // Reactivate a previously removed member
+        const reactivated = await Membership.findOneAndUpdate(
+            {
+                _id: existingMember._id,
+                organizationId,
+                role: { $ne: "owner" },
+                isActive: false
+            },
+            {
+                $set: {
+                    role: data.role,
+                    isActive: true
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!reactivated) {
+            throw new OrganizationError(
+                "Membership state changed",
+                409
+            );
+        }
+
+        return reactivated;
+    }
+
+    try {
+
+        return await Membership.create({
+            userId: user._id,
+            organizationId,
+            role: data.role,
+            isActive: true
+        });
+
+    } catch (error) {
+
+        if ((error as { code?: number }).code === 11000) {
+            throw new OrganizationError(
+                "User is already a member",
+                409
+            );
+        }
+
+        throw error;
+    }
+};
+
+
+// Retrieve organization members
+export const getMembers = async (
+    organizationId: string
+) => {
+
+    return await Membership.find({
+        organizationId,
+        isActive: true
+    }).populate(
+        "userId",
+        "name email isActive"
+    );
+};
+
+
+// Update member role
+export const updateMember = async (
+    organizationId: string,
+    membershipId: string,
+    data: UpdateMemberInput
+) => {
+
+    if (!mongoose.isValidObjectId(membershipId)) {
+        throw new OrganizationError(
+            "Invalid membership ID",
+            400
+        );
+    }
+
+    const membership = await Membership.findOne({
+        _id: membershipId,
+        organizationId,
+        isActive: true
+    });
+
+    if (!membership) {
+        throw new OrganizationError(
+            "Membership not found",
+            404
+        );
+    }
+
+    if (membership.role === "owner") {
+        throw new OrganizationError(
+            "Owner role cannot be modified",
+            403
+        );
+    }
+
+    const updated = await Membership.findOneAndUpdate(
+        {
+            _id: membershipId,
+            organizationId,
+            isActive: true,
+            role: { $ne: "owner" }
+        },
+        {
+            $set: { role: data.role }
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (!updated) {
+        throw new OrganizationError(
+            "Membership state changed",
+            409
+        );
+    }
+
+    return updated;
+};
+
+
+// Remove a member
+export const removeMember = async (
+    organizationId: string,
+    membershipId: string
+) => {
+
+    if (!mongoose.isValidObjectId(membershipId)) {
+        throw new OrganizationError(
+            "Invalid membership ID",
+            400
+        );
+    }
+
+    const membership = await Membership.findOne({
+        _id: membershipId,
+        organizationId,
+        isActive: true
+    });
+
+    if (!membership) {
+        throw new OrganizationError(
+            "Membership not found",
+            404
+        );
+    }
+
+    if (membership.role === "owner") {
+        throw new OrganizationError(
+            "Organization owner cannot be removed",
+            403
+        );
+    }
+
+    const result = await Membership.updateOne(
+        {
+            _id: membershipId,
+            organizationId,
+            isActive: true,
+            role: { $ne: "owner" }
+        },
+        {
+            $set: { isActive: false }
+        }
+    );
+
+    if (result.modifiedCount !== 1) {
+        throw new OrganizationError(
+            "Membership state changed",
+            409
+        );
+    }
+
+    return {
+        message: "Member removed successfully"
+    };
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\membership.types.ts ==========
+
+export type MemberRole =
+    | "recruiter"
+    | "interviewer";
+
+export interface AddMemberInput {
+    email: string;
+    role: MemberRole;
+}
+
+export interface UpdateMemberInput {
+    role: MemberRole;
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\membership.validation.ts ==========
+
+import { z } from "zod";
+
+export const addMemberSchema = z.object({
+
+    email: z.string()
+        .trim()
+        .email()
+        .toLowerCase(),
+
+    role: z.enum([
+        "recruiter",
+        "interviewer"
+    ])
+
+}).strict();
+
+export const updateMemberSchema = z.object({
+
+    role: z.enum([
+        "recruiter",
+        "interviewer"
+    ])
+
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\organization.controller.ts ==========
+
+import { Request, Response, NextFunction } from "express";
+
+import {
+    createOrganization,
+    getMyOrganizations,
+    getOrganizationById,
+    updateOrganization,
+    OrganizationError
+} from "./organization.service";
+
+import {
+    createOrganizationSchema,
+    updateOrganizationSchema
+} from "./organization.validation";
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof OrganizationError) {
+        res.status(error.statusCode).json({
+            success: false,
+            message: error.message
+        });
+        return;
+    }
+
+    next(error);
+};
+
+export const create = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+        const result = createOrganizationSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const data = await createOrganization(
+            req.user!.userId,
+            result.data
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Organization created successfully",
+            data
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+export const getAll = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+        const organizations = await getMyOrganizations(
+            req.user!.userId
+        );
+
+        res.status(200).json({
+            success: true,
+            count: organizations.length,
+            organizations
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+export const getById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+        const organization = await getOrganizationById(
+            req.params.organizationId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            organization
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+        const result = updateOrganizationSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const organization = await updateOrganization(
+            req.params.organizationId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Organization updated successfully",
+            organization
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\organization.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+const organizationSchema = new Schema(
+    {
+        name: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        description: {
+            type: String,
+            default: ""
+        },
+
+        website: {
+            type: String,
+            default: ""
+        },
+
+        industry: {
+            type: String,
+            default: ""
+        },
+
+        logo: {
+            type: String,
+            default: ""
+        },
+
+        createdBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true
+        },
+
+        isActive: {
+            type: Boolean,
+            default: true
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+export const Organization = mongoose.model(
+    "Organization",
+    organizationSchema
+);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\organization.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    create,
+    getAll,
+    getById,
+    update
+} from "./organization.controller";
+
+import {
+    authenticate
+} from "../../middleware/auth.middleware";
+
+import {
+    authorizeOrganization
+} from "../../middleware/organization.middleware";
+
+import membershipRoutes from "./membership.routes";
+
+import jobRoutes from "../jobs/job.routes";
+
+import assessmentRoutes from "../assessments/assessment.routes";
+
+import questionRoutes from "../questions/question.routes";
+
+import candidateRoutes from "../candidates/candidate.routes";
+
+
+const router = Router();
+
+
+// Authentication
+
+router.use(authenticate);
+
+
+// Organization routes
+
+router.post("/", create);
+
+router.get("/", getAll);
+
+
+// Membership routes
+
+router.use(
+    "/:organizationId/members",
+    membershipRoutes
+);
+
+
+// Job routes
+
+router.use(
+    "/:organizationId/jobs",
+    jobRoutes
+);
+
+
+// Assessment routes
+
+router.use(
+    "/:organizationId/assessments",
+    assessmentRoutes
+);
+
+
+// Question routes
+
+router.use(
+    "/:organizationId/questions",
+    questionRoutes
+);
+
+
+// Candidate routes
+
+router.use(
+    "/:organizationId/candidates",
+    candidateRoutes
+);
+
+
+// Individual organization routes
+
+router.get(
+    "/:organizationId",
+
+    authorizeOrganization(
+        "owner",
+        "recruiter",
+        "interviewer"
+    ),
+
+    getById
+);
+
+
+router.patch(
+    "/:organizationId",
+
+    authorizeOrganization("owner"),
+
+    update
+);
+
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\organization.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { Organization } from "./organization.model";
+import { Membership } from "./membership.model";
+
+import {
+    CreateOrganizationInput,
+    UpdateOrganizationInput
+} from "./organization.types";
+
+export class OrganizationError extends Error {
+    constructor(
+        message: string,
+        public statusCode: number
+    ) {
+        super(message);
+    }
+}
+
+export const createOrganization = async (
+    userId: string,
+    data: CreateOrganizationInput
+) => {
+
+    const session = await mongoose.startSession();
+
+    try {
+
+        return await session.withTransaction(async () => {
+
+            const organization = new Organization({
+                ...data,
+                createdBy: userId
+            });
+
+            await organization.save({ session });
+
+            const membership = new Membership({
+                userId,
+                organizationId: organization._id,
+                role: "owner"
+            });
+
+            await membership.save({ session });
+
+            return {
+                organization,
+                membership
+            };
+        });
+
+    } finally {
+        await session.endSession();
+    }
+};
+
+export const getMyOrganizations = async (
+    userId: string
+) => {
+
+    const memberships = await Membership.find({
+        userId,
+        isActive: true
+    }).populate({
+        path: "organizationId",
+        match: { isActive: true }
+    });
+
+    return memberships
+        .filter((membership) => membership.organizationId)
+        .map((membership) => ({
+            organization: membership.organizationId,
+            role: membership.role
+        }));
+};
+
+export const getOrganizationById = async (
+    organizationId: string
+) => {
+
+    const organization = await Organization.findOne({
+        _id: organizationId,
+        isActive: true
+    });
+
+    if (!organization) {
+        throw new OrganizationError(
+            "Organization not found",
+            404
+        );
+    }
+
+    return organization;
+};
+
+export const updateOrganization = async (
+    organizationId: string,
+    data: UpdateOrganizationInput
+) => {
+
+    const organization =
+        await Organization.findOneAndUpdate(
+            {
+                _id: organizationId,
+                isActive: true
+            },
+            {
+                $set: data
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+    if (!organization) {
+        throw new OrganizationError(
+            "Organization not found",
+            404
+        );
+    }
+
+    return organization;
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\organization.types.ts ==========
+
+export interface CreateOrganizationInput {
+    name: string;
+    description?: string;
+    website?: string;
+    industry?: string;
+    logo?: string;
+}
+
+export interface UpdateOrganizationInput {
+    name?: string;
+    description?: string;
+    website?: string;
+    industry?: string;
+    logo?: string;
+}
+
+export type OrganizationRole =
+    | "owner"
+    | "recruiter"
+    | "interviewer";
+
+========== G:\hiring-platformwithgpt\backend\src\modules\organizations\organization.validation.ts ==========
+
+import { z } from "zod";
+
+const optionalUrl = z.string()
+    .url()
+    .refine(
+        (url) => /^https?:\/\//i.test(url),
+        "Only HTTP and HTTPS URLs are allowed"
+    )
+    .or(z.literal(""))
+    .optional();
+
+export const createOrganizationSchema = z.object({
+
+    name: z.string().trim().min(2).max(100),
+
+    description: z.string().trim().max(1000).optional(),
+
+    website: optionalUrl,
+
+    industry: z.string().trim().max(100).optional(),
+
+    logo: optionalUrl
+
+}).strict();
+
+export const updateOrganizationSchema =
+    createOrganizationSchema.partial().refine(
+        (data) => Object.keys(data).length > 0,
+        "At least one field is required"
+    );
+
+========== G:\hiring-platformwithgpt\backend\src\modules\questions\question.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    createQuestion,
+    getQuestions,
+    getQuestionById,
+    updateQuestion,
+    archiveQuestion,
+    QuestionError
+} from "./question.service";
+
+import {
+    createQuestionSchema,
+    updateQuestionSchema,
+    questionFiltersSchema
+} from "./question.validation";
+
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof QuestionError) {
+        res.status(error.statusCode).json({
+            success: false,
+            message: error.message
+        });
+        return;
+    }
+
+    next(error);
+};
+
+
+// Create question
+export const create = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = createQuestionSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const question = await createQuestion(
+            req.params.organizationId as string,
+            req.user!.userId,
+            result.data
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Question created successfully",
+            question
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get all questions
+export const getAll = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = questionFiltersSchema.safeParse(
+            req.query
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid query parameters",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const data = await getQuestions(
+            req.params.organizationId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            ...data
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get individual question
+export const getById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const question = await getQuestionById(
+            req.params.organizationId as string,
+            req.params.questionId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            question
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Update question
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result = updateQuestionSchema.safeParse(
+            req.body
+        );
+
+        if (!result.success) {
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+            return;
+        }
+
+        const question = await updateQuestion(
+            req.params.organizationId as string,
+            req.params.questionId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Question updated successfully",
+            question
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Archive question
+export const archive = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const question = await archiveQuestion(
+            req.params.organizationId as string,
+            req.params.questionId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Question archived successfully",
+            question
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\questions\question.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+const mcqSchema = new Schema(
+    {
+        options: {
+            type: [String],
+            required: true
+        },
+
+        correctOptionIndex: {
+            type: Number,
+            required: true,
+            min: 0
+        },
+
+        explanation: {
+            type: String,
+            default: ""
+        }
+    },
+    {
+        _id: false
+    }
+);
+
+const codingSchema = new Schema(
+    {
+        inputFormat: {
+            type: String,
+            required: true
+        },
+
+        outputFormat: {
+            type: String,
+            required: true
+        },
+
+        constraints: {
+            type: [String],
+            default: []
+        },
+
+        language: {
+            type: String,
+            enum: ["javascript", "typescript"],
+            required: true
+        },
+
+        starterCode: {
+            type: String,
+            default: ""
+        }
+    },
+    {
+        _id: false
+    }
+);
+
+const questionSchema = new Schema(
+    {
+        organizationId: {
+            type: Schema.Types.ObjectId,
+            ref: "Organization",
+            required: true
+        },
+
+        createdBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true
+        },
+
+        title: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        statement: {
+            type: String,
+            required: true
+        },
+
+        type: {
+            type: String,
+            enum: ["mcq", "coding"],
+            required: true
+        },
+
+        difficulty: {
+            type: String,
+            enum: [
+                "beginner",
+                "intermediate",
+                "advanced"
+            ],
+            required: true
+        },
+
+        skills: {
+            type: [String],
+            default: []
+        },
+
+        marks: {
+            type: Number,
+            required: true,
+            min: 1,
+            max: 100
+        },
+
+        mcq: {
+            type: mcqSchema,
+            default: undefined
+        },
+
+        coding: {
+            type: codingSchema,
+            default: undefined
+        },
+
+        source: {
+            type: String,
+            enum: ["manual", "ai-generated"],
+            default: "manual"
+        },
+
+        status: {
+            type: String,
+            enum: ["active", "archived"],
+            default: "active"
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+questionSchema.index({
+    organizationId: 1,
+    type: 1,
+    difficulty: 1
+});
+
+questionSchema.index({
+    organizationId: 1,
+    status: 1,
+    createdAt: -1
+});
+
+questionSchema.index({
+    organizationId: 1,
+    skills: 1
+});
+
+export const Question = mongoose.model(
+    "Question",
+    questionSchema
+);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\questions\question.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    create,
+    getAll,
+    getById,
+    update,
+    archive
+} from "./question.controller";
+
+import {
+    authorizeOrganization
+} from "../../middleware/organization.middleware";
+
+import testcaseRoutes from "../testcases/testcase.routes";
+
+const router = Router({
+    mergeParams: true
+});
+
+
+// Authorization
+router.use(
+    authorizeOrganization("owner", "recruiter")
+);
+
+
+// Question management
+router.post("/", create);
+
+router.get("/", getAll);
+
+
+// Test case management
+router.use(
+    "/:questionId/testcases",
+    testcaseRoutes
+);
+
+
+// Individual question management
+router.get("/:questionId", getById);
+
+router.put("/:questionId", update);
+
+router.patch("/:questionId/archive", archive);
+
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\questions\question.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { Question } from "./question.model";
+
+import {
+    CreateQuestionInput,
+    UpdateQuestionInput,
+    QuestionFilters
+} from "./question.types";
+
+
+export class QuestionError extends Error {
+
+    constructor(
+        message: string,
+        public statusCode: number
+    ) {
+        super(message);
+    }
+}
+
+
+const validateQuestionId = (
+    questionId: string
+): void => {
+
+    if (!mongoose.isValidObjectId(questionId)) {
+        throw new QuestionError(
+            "Invalid question ID",
+            400
+        );
+    }
+};
+
+
+// Create question
+export const createQuestion = async (
+    organizationId: string,
+    userId: string,
+    data: CreateQuestionInput
+) => {
+
+    return await Question.create({
+        ...data,
+        organizationId,
+        createdBy: userId,
+        source: "manual",
+        status: "active"
+    });
+};
+
+
+// Retrieve all questions
+export const getQuestions = async (
+    organizationId: string,
+    filters: QuestionFilters
+) => {
+
+    const {
+        type,
+        difficulty,
+        status,
+        skill,
+        page,
+        limit
+    } = filters;
+
+    const query = {
+
+        organizationId:
+            new mongoose.Types.ObjectId(
+                organizationId
+            ),
+
+        status: status ?? "active",
+
+        ...(type ? { type } : {}),
+
+        ...(difficulty ? { difficulty } : {}),
+
+        ...(skill ? { skills: skill } : {})
+    };
+
+    const skip = (page - 1) * limit;
+
+    const [questions, total] = await Promise.all([
+
+        Question.find(query)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip(skip)
+            .limit(limit),
+
+        Question.countDocuments(query)
+
+    ]);
+
+    return {
+        questions,
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit)
+        }
+    };
+};
+
+
+// Retrieve question details
+export const getQuestionById = async (
+    organizationId: string,
+    questionId: string
+) => {
+
+    validateQuestionId(questionId);
+
+    const question = await Question.findOne({
+        _id: questionId,
+        organizationId
+    });
+
+    if (!question) {
+        throw new QuestionError(
+            "Question not found",
+            404
+        );
+    }
+
+    return question;
+};
+
+
+// Update question
+export const updateQuestion = async (
+    organizationId: string,
+    questionId: string,
+    data: UpdateQuestionInput
+) => {
+
+    const existing = await getQuestionById(
+        organizationId,
+        questionId
+    );
+
+    if (existing.status === "archived") {
+        throw new QuestionError(
+            "Archived questions cannot be edited",
+            409
+        );
+    }
+
+    if (existing.type !== data.type) {
+        throw new QuestionError(
+            "Question type cannot be changed",
+            409
+        );
+    }
+
+    const question = await Question.findOneAndUpdate(
+        {
+            _id: questionId,
+            organizationId,
+            status: "active",
+            type: data.type
+        },
+        {
+            $set: data
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (!question) {
+        throw new QuestionError(
+            "Question state changed",
+            409
+        );
+    }
+
+    return question;
+};
+
+
+// Archive question
+export const archiveQuestion = async (
+    organizationId: string,
+    questionId: string
+) => {
+
+    validateQuestionId(questionId);
+
+    const question = await Question.findOneAndUpdate(
+        {
+            _id: questionId,
+            organizationId
+        },
+        {
+            $set: {
+                status: "archived"
+            }
+        },
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (!question) {
+        throw new QuestionError(
+            "Question not found",
+            404
+        );
+    }
+
+    return question;
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\questions\question.types.ts ==========
+
+export type QuestionType =
+    | "mcq"
+    | "coding";
+
+export type QuestionDifficulty =
+    | "beginner"
+    | "intermediate"
+    | "advanced";
+
+export type QuestionStatus =
+    | "active"
+    | "archived";
+
+export type CodingLanguage =
+    | "javascript"
+    | "typescript";
+
+export interface MCQInput {
+    options: string[];
+    correctOptionIndex: number;
+    explanation?: string;
+}
+
+export interface CodingInput {
+    inputFormat: string;
+    outputFormat: string;
+    constraints?: string[];
+    language: CodingLanguage;
+    starterCode?: string;
+}
+
+export interface BaseQuestionInput {
+    title: string;
+    statement: string;
+    difficulty: QuestionDifficulty;
+    skills: string[];
+    marks: number;
+}
+
+export interface CreateMCQInput
+    extends BaseQuestionInput {
+
+    type: "mcq";
+    mcq: MCQInput;
+}
+
+export interface CreateCodingInput
+    extends BaseQuestionInput {
+
+    type: "coding";
+    coding: CodingInput;
+}
+
+export type CreateQuestionInput =
+    | CreateMCQInput
+    | CreateCodingInput;
+
+export type UpdateQuestionInput =
+    CreateQuestionInput;
+
+export interface QuestionFilters {
+    type?: QuestionType;
+    difficulty?: QuestionDifficulty;
+    status?: QuestionStatus;
+    skill?: string;
+    page: number;
+    limit: number;
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\questions\question.validation.ts ==========
+
+import { z } from "zod";
+
+const baseQuestionSchema = z.object({
+
+    title: z.string()
+        .trim()
+        .min(3)
+        .max(150),
+
+    statement: z.string()
+        .trim()
+        .min(5)
+        .max(20000),
+
+    difficulty: z.enum([
+        "beginner",
+        "intermediate",
+        "advanced"
+    ]),
+
+    skills: z.array(
+        z.string().trim().min(1).max(100)
+    ).min(1).max(20),
+
+    marks: z.number()
+        .int()
+        .min(1)
+        .max(100)
+
+});
+
+const mcqDataSchema = z.object({
+
+    options: z.array(
+        z.string().trim().min(1).max(2000)
+    ).min(2).max(6),
+
+    correctOptionIndex: z.number()
+        .int()
+        .min(0),
+
+    explanation: z.string()
+        .trim()
+        .max(5000)
+        .optional()
+
+}).strict().superRefine((data, ctx) => {
+
+    if (
+        data.correctOptionIndex >=
+        data.options.length
+    ) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["correctOptionIndex"],
+            message: "Correct option index is out of range"
+        });
+    }
+
+    const normalizedOptions = data.options.map(
+        option => option.toLowerCase()
+    );
+
+    if (
+        new Set(normalizedOptions).size !==
+        data.options.length
+    ) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["options"],
+            message: "Duplicate options are not allowed"
+        });
+    }
+});
+
+
+const codingDataSchema = z.object({
+
+    inputFormat: z.string()
+        .trim()
+        .min(1)
+        .max(5000),
+
+    outputFormat: z.string()
+        .trim()
+        .min(1)
+        .max(5000),
+
+    constraints: z.array(
+        z.string().trim().min(1).max(500)
+    ).max(30).optional(),
+
+    language: z.enum([
+        "javascript",
+        "typescript"
+    ]),
+
+    starterCode: z.string()
+        .max(20000)
+        .optional()
+
+}).strict();
+
+
+const mcqQuestionSchema = baseQuestionSchema.extend({
+
+    type: z.literal("mcq"),
+
+    mcq: mcqDataSchema
+
+}).strict();
+
+
+const codingQuestionSchema = baseQuestionSchema.extend({
+
+    type: z.literal("coding"),
+
+    coding: codingDataSchema
+
+}).strict();
+
+
+export const createQuestionSchema =
+    z.discriminatedUnion("type", [
+        mcqQuestionSchema,
+        codingQuestionSchema
+    ]);
+
+
+export const updateQuestionSchema =
+    createQuestionSchema;
+
+
+export const questionFiltersSchema = z.object({
+
+    type: z.enum([
+        "mcq",
+        "coding"
+    ]).optional(),
+
+    difficulty: z.enum([
+        "beginner",
+        "intermediate",
+        "advanced"
+    ]).optional(),
+
+    status: z.enum([
+        "active",
+        "archived"
+    ]).optional(),
+
+    skill: z.string()
+        .trim()
+        .min(1)
+        .max(100)
+        .optional(),
+
+    page: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100000)
+        .default(1),
+
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(10)
+
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\testcases\testcase.controller.ts ==========
+
+import {
+    Request,
+    Response,
+    NextFunction
+} from "express";
+
+import {
+    createTestCase,
+    getTestCases,
+    getTestCaseById,
+    updateTestCase,
+    deleteTestCase,
+    TestCaseError
+} from "./testcase.service";
+
+import {
+    createTestCaseSchema,
+    updateTestCaseSchema,
+    testcaseFiltersSchema
+} from "./testcase.validation";
+
+
+const handleError = (
+    error: unknown,
+    res: Response,
+    next: NextFunction
+): void => {
+
+    if (error instanceof TestCaseError) {
+
+        res.status(error.statusCode).json({
+            success: false,
+            message: error.message
+        });
+
+        return;
+    }
+
+    next(error);
+};
+
+
+// Create test case
+export const create = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result =
+            createTestCaseSchema.safeParse(req.body);
+
+        if (!result.success) {
+
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+
+            return;
+        }
+
+        const testcase = await createTestCase(
+            req.params.organizationId as string,
+            req.params.questionId as string,
+            req.user!.userId,
+            result.data
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Test case created successfully",
+            testcase
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get all test cases
+export const getAll = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result =
+            testcaseFiltersSchema.safeParse(
+                req.query
+            );
+
+        if (!result.success) {
+
+            res.status(400).json({
+                success: false,
+                message: "Invalid query parameters",
+                errors: result.error.issues
+            });
+
+            return;
+        }
+
+        const data = await getTestCases(
+            req.params.organizationId as string,
+            req.params.questionId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            ...data
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Get individual test case
+export const getById = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const testcase = await getTestCaseById(
+            req.params.organizationId as string,
+            req.params.questionId as string,
+            req.params.testcaseId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            testcase
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Update test case
+export const update = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        const result =
+            updateTestCaseSchema.safeParse(
+                req.body
+            );
+
+        if (!result.success) {
+
+            res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: result.error.issues
+            });
+
+            return;
+        }
+
+        const testcase = await updateTestCase(
+            req.params.organizationId as string,
+            req.params.questionId as string,
+            req.params.testcaseId as string,
+            result.data
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Test case updated successfully",
+            testcase
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+
+// Delete test case
+export const remove = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+
+    try {
+
+        await deleteTestCase(
+            req.params.organizationId as string,
+            req.params.questionId as string,
+            req.params.testcaseId as string
+        );
+
+        res.status(200).json({
+            success: true,
+            message: "Test case deleted successfully"
+        });
+
+    } catch (error) {
+        handleError(error, res, next);
+    }
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\testcases\testcase.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+const testcaseSchema = new Schema(
+    {
+        organizationId: {
+            type: Schema.Types.ObjectId,
+            ref: "Organization",
+            required: true
+        },
+
+        questionId: {
+            type: Schema.Types.ObjectId,
+            ref: "Question",
+            required: true
+        },
+
+        createdBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true
+        },
+
+        input: {
+            type: String,
+            required: true
+        },
+
+        expectedOutput: {
+            type: String,
+            required: true
+        },
+
+        visibility: {
+            type: String,
+            enum: ["public", "hidden"],
+            default: "hidden"
+        },
+
+        order: {
+            type: Number,
+            required: true,
+            min: 0
+        },
+
+        explanation: {
+            type: String,
+            default: ""
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+testcaseSchema.index(
+    {
+        organizationId: 1,
+        questionId: 1,
+        order: 1
+    },
+    {
+        unique: true
+    }
+);
+
+testcaseSchema.index({
+    organizationId: 1,
+    questionId: 1,
+    visibility: 1
+});
+
+export const TestCase = mongoose.model(
+    "TestCase",
+    testcaseSchema
+);
+
+========== G:\hiring-platformwithgpt\backend\src\modules\testcases\testcase.routes.ts ==========
+
+import { Router } from "express";
+
+import {
+    create,
+    getAll,
+    getById,
+    update,
+    remove
+} from "./testcase.controller";
+
+const router = Router({
+    mergeParams: true
+});
+
+
+// Create test case
+router.post("/", create);
+
+
+// Get all test cases
+router.get("/", getAll);
+
+
+// Get individual test case
+router.get("/:testcaseId", getById);
+
+
+// Update test case
+router.patch("/:testcaseId", update);
+
+
+// Delete test case
+router.delete("/:testcaseId", remove);
+
+
+export default router;
+
+========== G:\hiring-platformwithgpt\backend\src\modules\testcases\testcase.service.ts ==========
+
+import mongoose from "mongoose";
+
+import { TestCase } from "./testcase.model";
+
+import { Question } from "../questions/question.model";
+
+import {
+    CreateTestCaseInput,
+    UpdateTestCaseInput,
+    TestCaseFilters
+} from "./testcase.types";
+
+
+export class TestCaseError extends Error {
+
+    constructor(
+        message: string,
+        public statusCode: number
+    ) {
+        super(message);
+    }
+}
+
+
+// Validate MongoDB ID
+const validateId = (
+    id: string,
+    field: string
+): void => {
+
+    if (!mongoose.isValidObjectId(id)) {
+        throw new TestCaseError(
+            `Invalid ${field}`,
+            400
+        );
+    }
+};
+
+
+// Validate question ownership and type
+const validateCodingQuestion = async (
+    organizationId: string,
+    questionId: string,
+    requireActive: boolean = false
+) => {
+
+    validateId(questionId, "question ID");
+
+    const question = await Question.findOne({
+        _id: questionId,
+        organizationId
+    });
+
+    if (!question) {
+        throw new TestCaseError(
+            "Question not found",
+            404
+        );
+    }
+
+    if (question.type !== "coding") {
+        throw new TestCaseError(
+            "Test cases can only be added to coding questions",
+            400
+        );
+    }
+
+    if (
+        requireActive &&
+        question.status !== "active"
+    ) {
+        throw new TestCaseError(
+            "Archived questions cannot be modified",
+            409
+        );
+    }
+
+    return question;
+};
+
+
+// Handle duplicate order errors
+const handleDuplicateError = (
+    error: unknown
+): never => {
+
+    if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === 11000
+    ) {
+        throw new TestCaseError(
+            "A test case with this order already exists",
+            409
+        );
+    }
+
+    throw error;
+};
+
+
+// Create test case
+export const createTestCase = async (
+    organizationId: string,
+    questionId: string,
+    userId: string,
+    data: CreateTestCaseInput
+) => {
+
+    await validateCodingQuestion(
+        organizationId,
+        questionId,
+        true
+    );
+
+    try {
+
+        return await TestCase.create({
+            ...data,
+            organizationId,
+            questionId,
+            createdBy: userId
+        });
+
+    } catch (error) {
+        return handleDuplicateError(error);
+    }
+};
+
+
+// Retrieve all test cases
+export const getTestCases = async (
+    organizationId: string,
+    questionId: string,
+    filters: TestCaseFilters
+) => {
+
+    await validateCodingQuestion(
+        organizationId,
+        questionId
+    );
+
+    const { visibility, page, limit } = filters;
+
+    const query = {
+        organizationId:
+            new mongoose.Types.ObjectId(
+                organizationId
+            ),
+
+        questionId:
+            new mongoose.Types.ObjectId(
+                questionId
+            ),
+
+        ...(visibility
+            ? { visibility }
+            : {})
+    };
+
+    const skip = (page - 1) * limit;
+
+    const [testcases, total] = await Promise.all([
+
+        TestCase.find(query)
+            .sort({ order: 1, _id: 1 })
+            .skip(skip)
+            .limit(limit),
+
+        TestCase.countDocuments(query)
+
+    ]);
+
+    return {
+        testcases,
+
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit)
+        }
+    };
+};
+
+
+// Retrieve individual test case
+export const getTestCaseById = async (
+    organizationId: string,
+    questionId: string,
+    testcaseId: string
+) => {
+
+    await validateCodingQuestion(
+        organizationId,
+        questionId
+    );
+
+    validateId(testcaseId, "test case ID");
+
+    const testcase = await TestCase.findOne({
+        _id: testcaseId,
+        organizationId,
+        questionId
+    });
+
+    if (!testcase) {
+        throw new TestCaseError(
+            "Test case not found",
+            404
+        );
+    }
+
+    return testcase;
+};
+
+
+// Update test case
+export const updateTestCase = async (
+    organizationId: string,
+    questionId: string,
+    testcaseId: string,
+    data: UpdateTestCaseInput
+) => {
+
+    await validateCodingQuestion(
+        organizationId,
+        questionId,
+        true
+    );
+
+    validateId(testcaseId, "test case ID");
+
+    try {
+
+        const testcase =
+            await TestCase.findOneAndUpdate(
+                {
+                    _id: testcaseId,
+                    organizationId,
+                    questionId
+                },
+                {
+                    $set: data
+                },
+                {
+                    new: true,
+                    runValidators: true
+                }
+            );
+
+        if (!testcase) {
+            throw new TestCaseError(
+                "Test case not found",
+                404
+            );
+        }
+
+        return testcase;
+
+    } catch (error) {
+        return handleDuplicateError(error);
+    }
+};
+
+
+// Delete test case
+export const deleteTestCase = async (
+    organizationId: string,
+    questionId: string,
+    testcaseId: string
+) => {
+
+    await validateCodingQuestion(
+        organizationId,
+        questionId,
+        true
+    );
+
+    validateId(testcaseId, "test case ID");
+
+    const testcase =
+        await TestCase.findOneAndDelete({
+            _id: testcaseId,
+            organizationId,
+            questionId
+        });
+
+    if (!testcase) {
+        throw new TestCaseError(
+            "Test case not found",
+            404
+        );
+    }
+
+    return testcase;
+};
+
+========== G:\hiring-platformwithgpt\backend\src\modules\testcases\testcase.types.ts ==========
+
+export type TestCaseVisibility =
+    | "public"
+    | "hidden";
+
+
+export interface CreateTestCaseInput {
+
+    input: string;
+
+    expectedOutput: string;
+
+    visibility: TestCaseVisibility;
+
+    order: number;
+
+    explanation?: string;
+}
+
+
+export type UpdateTestCaseInput =
+    Partial<CreateTestCaseInput>;
+
+
+export interface TestCaseFilters {
+
+    visibility?: TestCaseVisibility;
+
+    page: number;
+
+    limit: number;
+}
+
+========== G:\hiring-platformwithgpt\backend\src\modules\testcases\testcase.validation.ts ==========
+
+import { z } from "zod";
+
+
+const isValidJSON = (value: string): boolean => {
+
+    try {
+        JSON.parse(value);
+        return true;
+
+    } catch {
+        return false;
+    }
+};
+
+
+const jsonStringSchema = z.string()
+    .min(1)
+    .max(20000)
+    .refine(
+        isValidJSON,
+        "Value must contain valid JSON"
+    );
+
+
+const inputSchema = jsonStringSchema.refine(
+    value => {
+        try {
+            return Array.isArray(JSON.parse(value));
+        } catch {
+            return false;
+        }
+    },
+    "Input must be a JSON array of function arguments"
+);
+
+
+export const createTestCaseSchema = z.object({
+
+    input: inputSchema,
+
+    expectedOutput: jsonStringSchema,
+
+    visibility: z.enum([
+        "public",
+        "hidden"
+    ]),
+
+    order: z.number()
+        .int()
+        .min(0)
+        .max(999),
+
+    explanation: z.string()
+        .trim()
+        .max(2000)
+        .optional()
+
+}).strict();
+
+
+export const updateTestCaseSchema =
+    createTestCaseSchema
+        .partial()
+        .refine(
+            data => Object.keys(data).length > 0,
+            "At least one field is required"
+        );
+
+
+export const testcaseFiltersSchema = z.object({
+
+    visibility: z.enum([
+        "public",
+        "hidden"
+    ]).optional(),
+
+    page: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100000)
+        .default(1),
+
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(10)
+
+}).strict();
+
+========== G:\hiring-platformwithgpt\backend\src\modules\users\user.model.ts ==========
+
+import mongoose, { Schema } from "mongoose";
+
+const userSchema = new Schema(
+    {
+        name: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        email: {
+            type: String,
+            required: true,
+            unique: true,
+            lowercase: true,
+            trim: true
+        },
+
+        password: {
+            type: String,
+            required: true,
+            select: false
+        },
+
+        role: {
+            type: String,
+            enum: ["user", "admin"],
+            default: "user"
+        },
+
+        isActive: {
+            type: Boolean,
+            default: true
+        },
+
+        isEmailVerified: {
+            type: Boolean,
+            default: false
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+export const User = mongoose.model("User", userSchema);
+
+========== G:\hiring-platformwithgpt\backend\src\types\express.d.ts ==========
+
+export {};
+
+declare global {
+    namespace Express {
+        interface Request {
+            user?: {
+                userId: string;
+                role: "user" | "admin";
+            };
+        }
+    }
+}

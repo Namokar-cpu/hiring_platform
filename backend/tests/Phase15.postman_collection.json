@@ -1,0 +1,3308 @@
+{
+  "info": {
+    "name": "Hiring Platform | Phase 15 verification",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run all requests in order on a development database. Creates fresh test accounts and sample records. Uses run-local variables. Stops on failed checks. Does not remove the main demo records."
+  },
+  "item": [
+    {
+      "name": "01 API reachable",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/",
+        "header": [],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set(\"run\",pm.variables.replaceIn(\"{{$guid}}\"));",
+              "pm.variables.set(\"pw\",pm.variables.replaceIn(\"{{$guid}}\"));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | API reachable\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Database connected",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/health",
+        "header": [],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Database connected\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.database===\"connected\")).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Protect private routes",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations",
+        "header": [],
+        "description": "Expected HTTP 401. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 401 | Protect private routes\",function(){",
+              "  pm.response.to.have.status(401);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Register test owner",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/auth/register",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Test Owner\",\n  \"email\": \"owner.{{run}}@example.com\",\n  \"password\": \"{{pw}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Register test owner\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Reject duplicate account",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/auth/register",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 409. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Test Owner\",\n  \"email\": \"owner.{{run}}@example.com\",\n  \"password\": \"{{pw}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 409 | Reject duplicate account\",function(){",
+              "  pm.response.to.have.status(409);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Log in",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"owner.{{run}}@example.com\",\n  \"password\": \"{{pw}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Log in\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.token).to.exist; pm.variables.set(\"jwt\", b.token);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Identify owner",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/auth/me",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Identify owner\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.user.email===pm.variables.replaceIn(\"owner.{{run}}@example.com\"))).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Create organization",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"QA {{run}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create organization\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.data.organization._id).to.exist; pm.variables.set(\"org\", b.data.organization._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 List organizations",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List organizations\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.count>0)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Read organization",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Read organization\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Update organization",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"industry\": \"Software\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Update organization\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 Register teammate",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/auth/register",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"member.{{run}}@example.com\",\n  \"password\": \"{{pw}}\",\n  \"name\": \"Test Interviewer\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Register teammate\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 Log in teammate",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"member.{{run}}@example.com\",\n  \"password\": \"{{pw}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Log in teammate\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.token).to.exist; pm.variables.set(\"other\", b.token);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Add interviewer",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/members",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"member.{{run}}@example.com\",\n  \"role\": \"interviewer\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Add interviewer\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.membership._id).to.exist; pm.variables.set(\"member\", b.membership._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 List members",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/members",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List members\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 Reject interviewer access",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/submissions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{other}}"
+          }
+        ],
+        "description": "Expected HTTP 403. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 403 | Reject interviewer access\",function(){",
+              "  pm.response.to.have.status(403);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "17 Promote to recruiter",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/members/{{member}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"role\": \"recruiter\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Promote to recruiter\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18 Allow recruiter access",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/submissions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{other}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Allow recruiter access\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.pagination.total===0)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "19 Remove test membership",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:3000/api/organizations/{{org}}/members/{{member}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Remove test membership\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20 Create job",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/jobs",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Backend intern\",\n  \"description\": \"Build and test REST APIs using Node.js.\",\n  \"employmentType\": \"internship\",\n  \"workMode\": \"remote\",\n  \"requiredSkills\": [\n    \"JavaScript\"\n  ],\n  \"experienceLevel\": \"fresher\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create job\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.job._id).to.exist; pm.variables.set(\"job\", b.job._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "21 Edit job",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/jobs/{{job}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"location\": \"Mumbai\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Edit job\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "22 Publish job",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/jobs/{{job}}/status",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"published\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Publish job\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "23 List jobs",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/jobs",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List jobs\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "24 Read job",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/jobs/{{job}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Read job\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "25 Create MCQ",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"difficulty\": \"beginner\",\n  \"skills\": [\n    \"JavaScript\"\n  ],\n  \"type\": \"mcq\",\n  \"title\": \"JS addition\",\n  \"statement\": \"What does 2 + 3 return?\",\n  \"marks\": 5,\n  \"mcq\": {\n    \"options\": [\n      \"4\",\n      \"5\",\n      \"6\"\n    ],\n    \"correctOptionIndex\": 1\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create MCQ\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.question._id).to.exist; pm.variables.set(\"question\", b.question._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "26 Replace MCQ",
+      "request": {
+        "method": "PUT",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{question}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"difficulty\": \"beginner\",\n  \"skills\": [\n    \"JavaScript\"\n  ],\n  \"type\": \"mcq\",\n  \"title\": \"Addition in JavaScript\",\n  \"statement\": \"What does 2 + 3 return?\",\n  \"marks\": 5,\n  \"mcq\": {\n    \"options\": [\n      \"4\",\n      \"5\",\n      \"6\"\n    ],\n    \"correctOptionIndex\": 1\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Replace MCQ\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "27 Create coding question for later",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"difficulty\": \"beginner\",\n  \"skills\": [\n    \"JavaScript\"\n  ],\n  \"type\": \"coding\",\n  \"title\": \"Add two integers\",\n  \"statement\": \"Return the sum of two integers.\",\n  \"marks\": 10,\n  \"coding\": {\n    \"language\": \"javascript\",\n    \"inputFormat\": \"Two integers\",\n    \"outputFormat\": \"Their sum\",\n    \"starterCode\": \"function solve(a,b) {}\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create coding question for later\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.question._id).to.exist; pm.variables.set(\"coding\", b.question._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "28 List questions",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List questions\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "29 Read coding question",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Read coding question\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "30 Create public example",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}/testcases",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"input\": \"[2,3]\",\n  \"expectedOutput\": \"5\",\n  \"visibility\": \"public\",\n  \"order\": 0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create public example\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.testcase._id).to.exist; pm.variables.set(\"example\", b.testcase._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "31 Add hidden case",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}/testcases",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"input\": \"[4,6]\",\n  \"expectedOutput\": \"10\",\n  \"visibility\": \"hidden\",\n  \"order\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Add hidden case\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "32 List cases",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}/testcases",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List cases\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "33 Read public case",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}/testcases/{{example}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Read public case\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "34 Edit public case",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}/testcases/{{example}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"explanation\": \"2 plus 3 equals 5\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Edit public case\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "35 Create assessment",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jobId\": \"{{job}}\",\n  \"difficulty\": \"beginner\",\n  \"skills\": [\n    \"JavaScript\"\n  ],\n  \"title\": \"Backend basics\",\n  \"durationMinutes\": 30\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create assessment\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.assessment._id).to.exist; pm.variables.set(\"assessment\", b.assessment._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "36 Edit draft",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{assessment}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"instructions\": \"Choose the correct answer.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Edit draft\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "37 List assessments",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List assessments\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "38 Add section",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{assessment}}/sections",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"JS basics\",\n  \"type\": \"mcq\",\n  \"order\": 0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Add section\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.assessment.sections[0]._id).to.exist; pm.variables.set(\"section\", b.assessment.sections[0]._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "39 Detect empty section",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{assessment}}/preview",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Detect empty section\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.isReady===false)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "40 Assign MCQ",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{assessment}}/sections/{{section}}/questions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"questionIds\": [\n    \"{{question}}\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Assign MCQ\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "41 Read draft",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{assessment}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Read draft\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "42 Validate marks",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{assessment}}/preview",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Validate marks\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.isReady && b.snapshot.totalMarks===5)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "43 Publish assessment",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{assessment}}/publish",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Publish assessment\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "44 Create candidate",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/candidates",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jobId\": \"{{job}}\",\n  \"name\": \"Demo Candidate\",\n  \"email\": \"candidate.{{run}}@example.com\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create candidate\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.candidate._id).to.exist; pm.variables.set(\"candidate\", b.candidate._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "45 List candidates",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/candidates",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List candidates\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "46 Edit candidate",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/candidates/{{candidate}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"location\": \"Pune\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Edit candidate\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "47 Issue test invitation",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/invitations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"candidateId\": \"{{candidate}}\",\n  \"assessmentId\": \"{{assessment}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Issue test invitation\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.invitation._id).to.exist; pm.variables.set(\"invitation\", b.invitation._id);",
+              "  pm.expect(b.token).to.exist; pm.variables.set(\"old\", b.token);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "48 Reject duplicate invitation",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/invitations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 409. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"candidateId\": \"{{candidate}}\",\n  \"assessmentId\": \"{{assessment}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 409 | Reject duplicate invitation\",function(){",
+              "  pm.response.to.have.status(409);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "49 Resend and rotate token",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/invitations/{{invitation}}/resend",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Resend and rotate token\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.token).to.exist; pm.variables.set(\"rotated\", b.token);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "50 Reject old token",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/invitations/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 404. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{old}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 404 | Reject old token\",function(){",
+              "  pm.response.to.have.status(404);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "51 Revoke test invitation",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/invitations/{{invitation}}/revoke",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Revoke test invitation\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "52 Reject revoked token",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/invitations/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 404. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{rotated}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 404 | Reject revoked token\",function(){",
+              "  pm.response.to.have.status(404);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "53 Issue fresh invitation",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/invitations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"candidateId\": \"{{candidate}}\",\n  \"assessmentId\": \"{{assessment}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Issue fresh invitation\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.invitation._id).to.exist; pm.variables.set(\"invitation\", b.invitation._id);",
+              "  pm.expect(b.token).to.exist; pm.variables.set(\"invite\", b.token);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "54 List invitations",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/invitations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | List invitations\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(!pm.response.text().includes(pm.variables.get(\"invite\")))).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "55 Read invitation",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/invitations/{{invitation}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Read invitation\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.invitation.status===\"pending\")).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "56 Preview as candidate",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/invitations/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Preview as candidate\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.assessment.totalQuestions===1)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "57 Start and hide answer key",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/attempts/start",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Start and hide answer key\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(!pm.response.text().includes(\"correctOptionIndex\") && b.attempt.status===\"active\")).to.eql(true);",
+              "  pm.expect(b.attempt.attemptId).to.exist; pm.variables.set(\"attempt\", b.attempt.attemptId);",
+              "  pm.expect(b.attempt.revision).to.exist; pm.variables.set(\"initial\", b.attempt.revision);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "58 Reject out of range option",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/attempts/answers",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 400. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\",\n  \"questionId\": \"{{question}}\",\n  \"answer\": 9,\n  \"revision\": {{initial}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 400 | Reject out of range option\",function(){",
+              "  pm.response.to.have.status(400);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "59 Save option 1 for five marks",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/attempts/answers",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\",\n  \"questionId\": \"{{question}}\",\n  \"answer\": 1,\n  \"revision\": {{initial}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Save option 1 for five marks\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "60 Reject stale revision",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/attempts/answers",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 409. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\",\n  \"questionId\": \"{{question}}\",\n  \"answer\": 0,\n  \"revision\": {{initial}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 409 | Reject stale revision\",function(){",
+              "  pm.response.to.have.status(409);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "61 Resume saved answer",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/attempts/resume",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Resume saved answer\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.attempt.answers[pm.variables.get(\"question\")]===1)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "62 Submit assessment",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/attempts/submit",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Submit assessment\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.attempt.status===\"submitted\" && !b.attempt.grade)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "63 Retry submit safely",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/attempts/submit",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Retry submit safely\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.attempt.attemptId===pm.variables.get(\"attempt\"))).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "64 Reject edits after submission",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/attempts/answers",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 409. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{invite}}\",\n  \"questionId\": \"{{question}}\",\n  \"answer\": 1,\n  \"revision\": {{initial}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 409 | Reject edits after submission\",function(){",
+              "  pm.response.to.have.status(409);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "65 Confirm candidate completed",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/candidates/{{candidate}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Confirm candidate completed\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.candidate.status===\"assessment-completed\")).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "66 Find exactly one submission",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/submissions?candidateId={{candidate}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Find exactly one submission\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.pagination.total===1)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "67 Check final score and section",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/organizations/{{org}}/submissions/{{attempt}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Check final score and section\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(b.submission.grade.percentage===100 && b.submission.grade.earnedMarks===5 && b.submission.grade.totalMarks===5 && b.submission.sections[0].counts.correct===1)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "68 Create spare case",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}/testcases",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"input\": \"[1,1]\",\n  \"expectedOutput\": \"2\",\n  \"visibility\": \"hidden\",\n  \"order\": 2\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create spare case\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.testcase._id).to.exist; pm.variables.set(\"spare\", b.testcase._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "69 Delete spare case",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{coding}}/testcases/{{spare}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Delete spare case\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "70 Create spare MCQ",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"difficulty\": \"beginner\",\n  \"skills\": [\n    \"JavaScript\"\n  ],\n  \"type\": \"mcq\",\n  \"title\": \"Spare question\",\n  \"statement\": \"What does 2 + 3 return?\",\n  \"marks\": 5,\n  \"mcq\": {\n    \"options\": [\n      \"4\",\n      \"5\",\n      \"6\"\n    ],\n    \"correctOptionIndex\": 1\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create spare MCQ\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.question._id).to.exist; pm.variables.set(\"spareQ\", b.question._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "71 Create disposable draft",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jobId\": \"{{job}}\",\n  \"difficulty\": \"beginner\",\n  \"skills\": [\n    \"JavaScript\"\n  ],\n  \"title\": \"Disposable draft\",\n  \"durationMinutes\": 30\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Create disposable draft\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.assessment._id).to.exist; pm.variables.set(\"scratch\", b.assessment._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "72 Add spare section",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/sections",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Temporary\",\n  \"type\": \"mcq\",\n  \"order\": 0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Add spare section\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.assessment.sections[0]._id).to.exist; pm.variables.set(\"tempsec\", b.assessment.sections[0]._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "73 Rename section",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/sections/{{tempsec}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Renamed\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Rename section\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "74 Assign two questions",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/sections/{{tempsec}}/questions",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"questionIds\": [\n    \"{{question}}\",\n    \"{{spareQ}}\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Assign two questions\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "75 Reverse questions",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/sections/{{tempsec}}/questions/reorder",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"questionIds\": [\n    \"{{spareQ}}\",\n    \"{{question}}\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Reverse questions\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "76 Unassign spareQ",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/sections/{{tempsec}}/questions/{{spareQ}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Unassign spareQ\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "77 Unassign question",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/sections/{{tempsec}}/questions/{{question}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Unassign question\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "78 Delete spare section",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/sections/{{tempsec}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Delete spare section\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "79 Archive spare draft",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/assessments/{{scratch}}/archive",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Archive spare draft\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "80 Archive spare MCQ",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/questions/{{spareQ}}/archive",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Archive spare MCQ\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "81 Add spare candidate",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/organizations/{{org}}/candidates",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 201. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jobId\": \"{{job}}\",\n  \"name\": \"Spare Candidate\",\n  \"email\": \"spare.{{run}}@example.com\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 201 | Add spare candidate\",function(){",
+              "  pm.response.to.have.status(201);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  pm.expect(b.candidate._id).to.exist; pm.variables.set(\"tempC\", b.candidate._id);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "82 Change spare candidate status",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/candidates/{{tempC}}/status",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"rejected\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Change spare candidate status\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "83 Archive spare candidate",
+      "request": {
+        "method": "PATCH",
+        "url": "http://localhost:3000/api/organizations/{{org}}/candidates/{{tempC}}/archive",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{jwt}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "Expected HTTP 200. Run the full collection in order with one iteration.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "let ok=false;",
+              "pm.test(\"HTTP 200 | Archive spare candidate\",function(){",
+              "  pm.response.to.have.status(200);",
+              "  const b=pm.response.json();",
+              "  pm.expect(Boolean(true)).to.eql(true);",
+              "  ok=true;",
+              "});",
+              "if(!ok) pm.execution.setNextRequest(null);"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

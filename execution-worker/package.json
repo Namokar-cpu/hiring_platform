@@ -1,0 +1,8 @@
+{
+  "name": "skillproof-execution-worker",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "bullmq": "^5.58.0"
+  }
+}
